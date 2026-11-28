@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -128,6 +128,44 @@ function fechaCorta(iso) {
   return iso ? iso.split('-').reverse().join('/') : '';
 }
 
+// ───────────── Peso / contenido ("500 g", "1,5 kg", "900 ml", "1 l") ─────────────
+
+const UNIDADES = {
+  kg: 'kg', kilo: 'kg', kilos: 'kg', g: 'g', gr: 'g', grs: 'g', gramo: 'g', gramos: 'g',
+  ml: 'ml', cc: 'ml', l: 'l', lt: 'l', lts: 'l', litro: 'l', litros: 'l',
+};
+
+/** "1.5 Kg" → { valor: 1.5, unidad: 'kg' }, o null si no se entiende. */
+function leerPeso(texto) {
+  const m = String(texto || '').toLowerCase()
+    .match(/(\d+(?:[.,]\d+)?)\s*(kg|kilos?|g|gr|grs|gramos?|ml|cc|l|lt|lts|litros?)\b/);
+  if (!m) return null;
+  const valor = Number(m[1].replace(',', '.'));
+  return valor > 0 ? { valor, unidad: UNIDADES[m[2]] } : null;
+}
+
+function numeroLindo(n) {
+  return String(Math.round(n * 1000) / 1000).replace('.', ',');
+}
+
+/** Suma el peso de varios lotes (cantidad × peso). Devuelve "" si no tienen peso o mezclan peso y volumen. */
+function pesoTotal(lotes) {
+  let base = 0;
+  let tipo = null;
+  for (const l of lotes) {
+    const p = leerPeso(l.peso);
+    if (!p) return '';
+    const t = p.unidad === 'g' || p.unidad === 'kg' ? 'masa' : 'volumen';
+    if (tipo && tipo !== t) return '';
+    tipo = t;
+    base += Number(l.cantidad) * p.valor * (p.unidad === 'kg' || p.unidad === 'l' ? 1000 : 1);
+  }
+  if (!tipo) return '';
+  const grande = tipo === 'masa' ? 'kg' : 'l';
+  const chica = tipo === 'masa' ? 'g' : 'ml';
+  return base >= 1000 ? numeroLindo(base / 1000) + ' ' + grande : numeroLindo(base) + ' ' + chica;
+}
+
 function etiquetaVencimiento(iso) {
   const d = diasHasta(iso);
   if (d === null) return { clase: '', texto: 'Sin vencimiento' };
@@ -207,7 +245,10 @@ function renderAlmacen() {
     <article class="producto">
       <div class="producto-cab">
         <h3>${esc(g.nombre)} ${g.marca ? `<span class="marca">${esc(g.marca)}</span>` : ''}</h3>
-        <span class="total ${g.total <= app.umbral ? 'poco' : ''}">${g.total} en total</span>
+        <span class="total ${g.total <= app.umbral ? 'poco' : ''}">${g.total} en total${(() => {
+          const p = pesoTotal(g.lotes);
+          return p ? ' · ' + esc(p) : '';
+        })()}</span>
       </div>
       ${g.visibles.map((l) => {
         const v = etiquetaVencimiento(l.vencimiento);
@@ -215,6 +256,7 @@ function renderAlmacen() {
         <div class="lote">
           <div class="lote-info" data-editar="${esc(l.id)}">
             <span class="etiqueta ${v.clase}">${esc(v.texto)}</span>
+            ${l.peso ? `<span class="etiqueta">${esc(l.peso)}</span>` : ''}
             ${l.ubicacion ? `<span class="etiqueta">${esc(l.ubicacion)}</span>` : ''}
           </div>
           <div class="contador">
@@ -275,6 +317,11 @@ function abrirItem(datos = {}, titulo) {
     if (datos[campo] !== undefined && datos[campo] !== '') f[campo].value = datos[campo];
   }
   f.cantidad.value = datos.cantidad ?? 1;
+  const peso = leerPeso(datos.peso);
+  if (peso) {
+    f.pesoValor.value = numeroLindo(peso.valor);
+    f.pesoUnidad.value = peso.unidad;
+  }
   $('#btn-eliminar').hidden = !editando;
   $('#dlg-item').showModal();
   if (!f.nombre.value) f.nombre.focus();
@@ -287,6 +334,11 @@ async function guardarItem(ev) {
   datos.cantidad = Number(datos.cantidad);
   const editando = Boolean(datos.id);
   if (!editando && datos.cantidad < 1) return toast('La cantidad tiene que ser al menos 1', true);
+  const valor = String(datos.pesoValor || '').trim();
+  datos.peso = valor ? `${valor} ${datos.pesoUnidad}` : '';
+  if (valor && !leerPeso(datos.peso)) return toast('El peso tiene que ser un número, por ejemplo 500 o 1,5', true);
+  delete datos.pesoValor;
+  delete datos.pesoUnidad;
   const boton = $('button[type=submit]', f);
   boton.disabled = true;
   const ok = await hacer(editando ? 'actualizar' : 'agregar', datos, editando ? 'Guardado' : null);
@@ -311,7 +363,7 @@ async function escanear() {
     $('#esc-usar').onclick = async () => { dlg.close(); await hacer('consumir', { ean }); };
     $('#esc-agregar').onclick = () => {
       dlg.close();
-      abrirItem({ ean, nombre: lotes[0].nombre, marca: lotes[0].marca, ubicacion: lotes[0].ubicacion }, 'Cargar stock');
+      abrirItem({ ean, nombre: lotes[0].nombre, marca: lotes[0].marca, ubicacion: lotes[0].ubicacion, peso: lotes[0].peso }, 'Cargar stock');
     };
     dlg.showModal();
     return;
@@ -321,7 +373,7 @@ async function escanear() {
   let producto = null;
   try { producto = (await api('buscar', { ean })).producto; } catch (e) { toast(e.message, true); }
   abrirItem(
-    { ean, nombre: producto?.nombre || '', marca: producto?.marca || '' },
+    { ean, nombre: producto?.nombre || '', marca: producto?.marca || '', peso: producto?.presentacion || '' },
     producto ? 'Producto encontrado' : 'Producto nuevo: escribí el nombre'
   );
 }
@@ -455,7 +507,7 @@ function conectarEventos() {
     if (alAlmacen) {
       const c = app.compras.find((x) => x.id === alAlmacen.dataset.alAlmacen);
       const previo = c && app.inventario.find((i) => claveProducto(i) === claveProducto(c));
-      if (c) abrirItem({ ean: c.ean, nombre: c.nombre, marca: previo?.marca, ubicacion: previo?.ubicacion, cantidad: c.cantidad }, 'Cargar al almacén');
+      if (c) abrirItem({ ean: c.ean, nombre: c.nombre, marca: previo?.marca, ubicacion: previo?.ubicacion, peso: previo?.peso, cantidad: c.cantidad }, 'Cargar al almacén');
     }
   });
   $('#btn-limpiar').addEventListener('click', () => hacer('comprasLimpiar', {}, 'Listo'));

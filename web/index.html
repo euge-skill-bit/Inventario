@@ -104,9 +104,22 @@
           <input name="vencimiento" type="date">
         </label>
       </div>
-      <label>Lugar
-        <select name="ubicacion"></select>
-      </label>
+      <div class="dos">
+        <label>Peso o contenido (c/u)
+          <div class="peso">
+            <input name="pesoValor" type="text" inputmode="decimal" placeholder="Ej: 500" autocomplete="off">
+            <select name="pesoUnidad" aria-label="Unidad">
+              <option value="g">g</option>
+              <option value="kg">kg</option>
+              <option value="ml">ml</option>
+              <option value="l">l</option>
+            </select>
+          </div>
+        </label>
+        <label>Lugar
+          <select name="ubicacion"></select>
+        </label>
+      </div>
       <div class="botones">
         <button type="button" id="btn-eliminar" class="boton peligro" hidden>Eliminar</button>
         <span class="espacio"></span>

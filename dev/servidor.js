@@ -40,6 +40,7 @@ class Hoja {
     return 0;
   }
   getMaxRows() { return 1000; }
+  getLastColumn() { return Math.max(0, ...this.filas.map((f) => (f || []).length)); }
   setFrozenRows() {}
   deleteRow(r) { this.filas.splice(r - 1, 1); }
   getRange(r, c, nr = 1, nc = 1) {

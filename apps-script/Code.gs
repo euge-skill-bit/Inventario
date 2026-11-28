@@ -18,8 +18,9 @@ const CONFIG = {
 const HOJAS = {
   inventario: {
     nombre: 'Inventario',
-    cols: ['id', 'ean', 'nombre', 'marca', 'cantidad', 'vencimiento', 'ubicacion', 'alta', 'actualizado', 'usuario'],
-    texto: ['id', 'ean', 'vencimiento'],
+    // Las columnas nuevas van siempre al final para no desordenar planillas existentes.
+    cols: ['id', 'ean', 'nombre', 'marca', 'cantidad', 'vencimiento', 'ubicacion', 'alta', 'actualizado', 'usuario', 'peso'],
+    texto: ['id', 'ean', 'vencimiento', 'peso'],
   },
   catalogo: {
     nombre: 'Catalogo',
@@ -151,7 +152,8 @@ const ACCIONES = {
     const existente = inv.find((r) =>
       claveProducto(r) === claveProducto(item) &&
       r.vencimiento === item.vencimiento &&
-      r.ubicacion === item.ubicacion);
+      r.ubicacion === item.ubicacion &&
+      r.peso === item.peso);
     const ahora = ahoraIso();
     if (existente) {
       existente.cantidad = num(existente.cantidad) + item.cantidad;
@@ -161,7 +163,9 @@ const ACCIONES = {
     } else {
       insertar('inventario', Object.assign(item, { id: nuevoId(), alta: ahora, actualizado: ahora, usuario }));
     }
-    if (item.ean) guardarEnCatalogo({ ean: item.ean, nombre: item.nombre, marca: item.marca, fuente: 'manual' }, false);
+    if (item.ean) {
+      guardarEnCatalogo({ ean: item.ean, nombre: item.nombre, marca: item.marca, presentacion: item.peso, fuente: 'manual' }, false);
+    }
     tacharDeCompras(item);
     return Object.assign(estado(), { mensaje: 'Agregado: ' + item.nombre });
   },
@@ -312,7 +316,7 @@ function buscarOpenFoodFacts(ean) {
     return {
       ean, nombre: texto(nombre, 80),
       marca: texto(String(p.brands || '').split(',')[0], 40),
-      presentacion: texto(p.quantity || '', 30),
+      presentacion: normalizarPeso(p.quantity) || texto(p.quantity || '', 30),
       fuente: 'openfoodfacts',
     };
   } catch (err) {
@@ -325,8 +329,9 @@ function guardarEnCatalogo(p, soloSiFalta) {
   const existente = leer('catalogo').find((c) => c.ean === p.ean);
   if (existente) {
     if (soloSiFalta) return;
-    if (existente.nombre === p.nombre && existente.marca === (p.marca || '')) return;
-    Object.assign(existente, { nombre: p.nombre, marca: p.marca || '', fuente: p.fuente, actualizado: ahoraIso() });
+    const presentacion = p.presentacion || existente.presentacion;
+    if (existente.nombre === p.nombre && existente.marca === (p.marca || '') && existente.presentacion === presentacion) return;
+    Object.assign(existente, { nombre: p.nombre, marca: p.marca || '', presentacion, fuente: p.fuente, actualizado: ahoraIso() });
     escribir('catalogo', existente);
   } else {
     insertar('catalogo', Object.assign({ presentacion: '' }, p, { actualizado: ahoraIso() }));
@@ -347,6 +352,11 @@ function estado() {
 function hoja(k) {
   const sh = planilla().getSheetByName(HOJAS[k].nombre);
   if (!sh) throw new Error('Falta la hoja ' + HOJAS[k].nombre + '. ¿Ejecutaste setup?');
+  // Si se agregaron columnas en una versión nueva, completa los títulos que falten.
+  const cols = HOJAS[k].cols;
+  if (sh.getLastColumn() < cols.length) {
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+  }
   return sh;
 }
 
@@ -404,10 +414,25 @@ function validarItem(d, permitirCero) {
     cantidad: Math.round(num(d.cantidad)),
     vencimiento: /^\d{4}-\d{2}-\d{2}$/.test(d.vencimiento || '') ? d.vencimiento : '',
     ubicacion: texto(d.ubicacion, 30),
+    peso: normalizarPeso(d.peso),
   };
   if (!item.nombre) throw new Error('Falta el nombre del producto');
   if (item.cantidad < (permitirCero ? 0 : 1)) throw new Error('La cantidad tiene que ser mayor a 0');
   return item;
+}
+
+/**
+ * Lleva un peso o contenido a la forma "500 g", "1,5 kg", "900 ml" o "1 l".
+ * Acepta variantes como "500gr", "1.5 Kg", "1 lt", "250 cc". Si no lo entiende, devuelve "".
+ */
+function normalizarPeso(v) {
+  const m = String(v || '').toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*(kg|kilos?|g|gr|grs|gramos?|ml|cc|l|lt|lts|litros?)\b/);
+  if (!m) return '';
+  const valor = Number(m[1].replace(',', '.'));
+  if (!(valor > 0)) return '';
+  const unidad = { kg: 'kg', kilo: 'kg', kilos: 'kg', g: 'g', gr: 'g', grs: 'g', gramo: 'g', gramos: 'g',
+    ml: 'ml', cc: 'ml', l: 'l', lt: 'l', lts: 'l', litro: 'l', litros: 'l' }[m[2]];
+  return String(Math.round(valor * 1000) / 1000).replace('.', ',') + ' ' + unidad;
 }
 
 function claveProducto(r) {
