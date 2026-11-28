@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -111,11 +111,14 @@ async function api(accion, datos = {}) {
   }
 }
 
-/** Ejecuta una acción mostrando el resultado o el error. Devuelve true si salió bien. */
-async function hacer(accion, datos, mensajeOk) {
+/**
+ * Ejecuta una acción mostrando el resultado o el error. Devuelve true si salió bien.
+ * Con `silencioso` no muestra el mensaje de éxito (lo reemplaza otro aviso, como "Deshacer").
+ */
+async function hacer(accion, datos, mensajeOk, silencioso = false) {
   try {
     const j = await api(accion, datos);
-    if (j.mensaje || (mensajeOk && !j.offline)) toast(j.mensaje || mensajeOk);
+    if (!silencioso && (j.mensaje || (mensajeOk && !j.offline))) toast(j.mensaje || mensajeOk);
     return true;
   } catch (e) {
     toast(e.message, true);
@@ -424,13 +427,56 @@ function etiquetaVencimiento(iso) {
 }
 
 let toastTimer;
-function toast(msg, error = false) {
+/** Aviso abajo de la pantalla. Con `accion` ({texto, fn}) muestra un botón (por ejemplo "Deshacer"). */
+function toast(msg, error = false, accion = null) {
   const t = $('#toast');
   t.textContent = msg;
+  if (accion) {
+    const b = document.createElement('button');
+    b.className = 'toast-accion';
+    b.textContent = accion.texto;
+    b.onclick = () => { t.hidden = true; clearTimeout(toastTimer); accion.fn(); };
+    t.appendChild(b);
+  }
   t.classList.toggle('error', error);
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, error ? 4500 : 2500);
+  toastTimer = setTimeout(() => { t.hidden = true; }, accion ? 7000 : error ? 4500 : 2500);
+}
+
+// ───────────────────────── Deshacer ─────────────────────────
+
+function copiaLote(id) {
+  const l = app.inventario.find((x) => x.id === id);
+  return l ? { ...l } : null;
+}
+
+/**
+ * Después de descontar o borrar un lote, ofrece volver atrás durante unos segundos.
+ * `antes` es una copia del lote previa al cambio; `cantidad` lo que se quitó.
+ */
+function ofrecerDeshacer(mensaje, antes, cantidad) {
+  if (!antes) return;
+  toast(mensaje, false, {
+    texto: 'Deshacer',
+    fn: async () => {
+      const sigue = app.inventario.find((x) => x.id === antes.id);
+      const ok = sigue
+        ? await hacer('sumar', { id: antes.id, delta: cantidad })
+        : await hacer('agregar', {
+          ean: antes.ean, nombre: antes.nombre, marca: antes.marca, peso: antes.peso,
+          ubicacion: antes.ubicacion, cantidad, vencimiento: antes.vencimiento,
+          lotes: [{ cantidad, vencimiento: antes.vencimiento || '' }],
+        });
+      if (ok) toast('Listo, se deshizo: ' + antes.nombre);
+    },
+  });
+}
+
+/** Lote que descuenta "Usé uno" (el que vence primero de ese código). */
+function loteAConsumir(ean) {
+  return app.inventario.filter((x) => x.ean === ean)
+    .sort((a, b) => (a.vencimiento || '9999') < (b.vencimiento || '9999') ? -1 : 1)[0] || null;
 }
 
 // ───────────────────────── Navegación ─────────────────────────
@@ -655,7 +701,11 @@ async function guardarItem(ev) {
       if (!ok) break;
     }
   } else {
-    ok = await hacer(editando ? 'actualizar' : 'agregar', datos, editando ? 'Guardado' : null);
+    const antes = editando ? copiaLote(datos.id) : null;
+    const borra = Boolean(antes) && Number(datos.cantidad) <= 0;
+    ok = await hacer(editando ? 'actualizar' : 'agregar', datos, editando ? 'Guardado' : null, borra);
+    // Guardar con cantidad 0 borra el lote: se ofrece volver atrás.
+    if (ok && borra) ofrecerDeshacer(`Quedó en 0 y se sacó: ${antes.nombre}`, antes, Number(antes.cantidad));
   }
   boton.disabled = false;
   if (ok) $('#dlg-item').close();
@@ -675,7 +725,15 @@ async function escanear() {
     $('#esc-detalle').textContent = `Hay ${total} en total. ` +
       (lotes[0].vencimiento ? `El que vence primero: ${fechaCorta(lotes[0].vencimiento)}.` : '');
     const dlg = $('#dlg-escaneo');
-    $('#esc-usar').onclick = async () => { dlg.close(); await hacer('consumir', { ean }); };
+    $('#esc-usar').onclick = async () => {
+      dlg.close();
+      const antes = loteAConsumir(ean);
+      const ok = await hacer('consumir', { ean }, null, true);
+      if (ok && antes) {
+        const quedan = totalPorNombre(antes.nombre);
+        ofrecerDeshacer(`Usaste 1: ${antes.nombre}${quedan ? ` (quedan ${quedan})` : ' (no quedan más)'}`, antes, 1);
+      }
+    };
     $('#esc-agregar').onclick = () => {
       dlg.close();
       abrirItem({ ean, nombre: lotes[0].nombre, marca: lotes[0].marca, ubicacion: lotes[0].ubicacion, peso: lotes[0].peso }, 'Cargar stock');
@@ -791,8 +849,14 @@ function conectarEventos() {
     if (sumar) {
       const id = sumar.dataset.id;
       const delta = Number(sumar.dataset.sumar);
+      const antes = copiaLote(id);
+      const seTermina = antes && delta < 0 && Number(antes.cantidad) + delta <= 0;
       // Se ve al instante (ver OPTIMISTAS) y después se confirma con la planilla.
-      hacer('sumar', { id, delta }).then((ok) => { if (!ok) refrescar(); });
+      hacer('sumar', { id, delta }, null, seTermina).then((ok) => {
+        if (!ok) refrescar();
+        // Si llegó a 0 el lote desaparece: se ofrece volver atrás.
+        else if (seTermina) ofrecerDeshacer(`Se terminó: ${antes.nombre}`, antes, -delta);
+      });
       return;
     }
     const cargar = e.target.closest('[data-cargar]');
@@ -831,8 +895,15 @@ function conectarEventos() {
     $('input[name=vencimiento]', fila).focus();
   });
   $('#btn-eliminar').addEventListener('click', async () => {
-    if (!confirm('¿Eliminar este producto del inventario? (no se agrega a la lista de compras)')) return;
-    if (await hacer('eliminar', { id: f.id.value }, 'Eliminado')) $('#dlg-item').close();
+    const antes = copiaLote(f.id.value);
+    const texto = antes
+      ? `¿Eliminar ${antes.nombre} (${antes.cantidad}${antes.vencimiento ? ', vence ' + fechaCorta(antes.vencimiento) : ''})? No se agrega a la lista de compras.`
+      : '¿Eliminar este producto del inventario?';
+    if (!confirm(texto)) return;
+    if (await hacer('eliminar', { id: f.id.value }, null, true)) {
+      $('#dlg-item').close();
+      if (antes) ofrecerDeshacer(`Eliminado: ${antes.nombre}`, antes, Number(antes.cantidad));
+    }
   });
   $$('[data-cerrar]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 

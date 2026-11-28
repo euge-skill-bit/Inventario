@@ -231,3 +231,21 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   max-width: calc(100vw - 32px); box-shadow: 0 4px 12px rgba(0,0,0,.3);
 }
 .toast.error { background: var(--rojo); color: #fff; }
+.toast {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  left: 16px; right: 16px; transform: none; margin: 0 auto; max-width: 480px; width: auto;
+}
+.toast-accion {
+  border: 0; background: none; color: #9fe0b9; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .03em; padding: 6px 4px; cursor: pointer; flex: none;
+}
+
+/* Ventana después de escanear: dos opciones del mismo tamaño */
+.opciones-escaneo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.opcion {
+  border: 2px solid var(--borde); background: var(--tarjeta); border-radius: 14px;
+  padding: 16px 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; text-align: center;
+}
+.opcion b { font-size: 1.05rem; color: var(--primario); }
+.opcion span { font-size: .8rem; color: var(--suave); }
+.opcion:active { background: var(--primario-suave); border-color: var(--primario); }
