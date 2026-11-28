@@ -595,8 +595,9 @@ function nuevoId() {
   return Utilities.getUuid().slice(0, 8);
 }
 
+/** Fecha y hora de Argentina ("2026-11-28 20:15:03"), para que en la planilla se lea la hora real. */
 function ahoraIso() {
-  return new Date().toISOString();
+  return Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd HH:mm:ss');
 }
 
 function fecha(d) {

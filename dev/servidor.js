@@ -101,7 +101,14 @@ const contexto = vm.createContext({
   },
   Utilities: {
     getUuid: () => crypto.randomUUID(),
-    formatDate: (d, zona) => new Intl.DateTimeFormat('en-CA', { timeZone: zona }).format(d),
+    formatDate: (d, zona, formato) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+      }).formatToParts(d).map((x) => [x.type, x.value]));
+      const fecha = `${p.year}-${p.month}-${p.day}`;
+      return formato && formato.includes('HH') ? `${fecha} ${p.hour}:${p.minute}:${p.second}` : fecha;
+    },
   },
   UrlFetchApp: {
     fetch: (url) => {
