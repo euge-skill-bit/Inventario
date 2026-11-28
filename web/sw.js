@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el celular para que abra rápido y sin conexión.
 // Al cambiar cualquier archivo de la app, subí este número para que se actualice.
-const CACHE = 'almacen-v1';
+const CACHE = 'almacen-v2';
 const ARCHIVOS = [
   './',
   'index.html',

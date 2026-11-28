@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -467,10 +467,28 @@ function conectarEventos() {
 
   // Ajustes
   $('#form-ajustes').addEventListener('submit', guardarAjustes);
+  const MSG_FAMILIA = 'Abrí este link en Chrome para conectarte al inventario del almacén:';
+  $('#btn-link-whatsapp').addEventListener('click', () => {
+    const url = linkFamilia();
+    if (!url) return toast('Primero guardá la conexión', true);
+    // wa.me abre la app de WhatsApp en el celular, o WhatsApp Web en la compu.
+    window.open('https://wa.me/?text=' + encodeURIComponent(MSG_FAMILIA + '\n' + url), '_blank');
+  });
+  $('#btn-link-copiar').addEventListener('click', async () => {
+    const url = linkFamilia();
+    if (!url) return toast('Primero guardá la conexión', true);
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('Link copiado. Pegalo en un mensaje privado.');
+    } catch (e) {
+      prompt('Copiá este link:', url);
+    }
+  });
+  $('#btn-link-familia').hidden = !navigator.share;
   $('#btn-link-familia').addEventListener('click', () => {
     const url = linkFamilia();
     if (!url) return toast('Primero guardá la conexión', true);
-    compartir('App del almacén', 'Abrí este link para conectarte al inventario del almacén:', url);
+    compartir('App del almacén', MSG_FAMILIA, url);
   });
 
   // Al volver a la app, traer cambios de otras personas.
