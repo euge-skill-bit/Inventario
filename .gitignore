@@ -1,4 +1,2 @@
 dev/datos-prueba.json
 .claude/
-# Se genera al publicar (tools/sepa.sh)
-web/sepa/

@@ -32,17 +32,18 @@ jobs:
         id: mes
         run: echo "mes=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
 
-      # El catálogo se arma una vez por mes; los demás despliegues reutilizan el guardado.
-      - name: Catálogo SEPA guardado
+      # Se intenta renovar el catálogo una vez por mes. El servidor del SEPA puede rechazar
+      # las descargas desde GitHub: en ese caso se publica el catálogo guardado en el repositorio.
+      - name: Catálogo SEPA del mes
         id: cache
         uses: actions/cache@v4
         with:
           path: web/sepa
           key: sepa-${{ steps.mes.outputs.mes }}-${{ hashFiles('tools/sepa.js', 'tools/sepa.sh') }}
 
-      - name: Armar catálogo SEPA
+      - name: Renovar catálogo SEPA (si se puede)
         if: steps.cache.outputs.cache-hit != 'true'
-        run: bash tools/sepa.sh
+        run: bash tools/sepa.sh || echo "::warning::No se pudo descargar el SEPA; se publica el catálogo guardado en el repositorio."
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

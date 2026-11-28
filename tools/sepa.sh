@@ -26,7 +26,9 @@ else
   ZIP="$TMP/sepa.zip"
   for url in "${URLS[@]}"; do
     echo "Descargando $url" >&2
-    if curl -fsSL --retry 3 --max-time 900 -o "$ZIP" "$url" && unzip -tq "$ZIP" >/dev/null 2>&1; then
+    codigo=$(curl -sSL --retry 3 --max-time 900 -o "$ZIP" -w '%{http_code}' "$url" || true)
+    echo "  respuesta HTTP: $codigo" >&2
+    if [[ "$codigo" == "200" ]] && unzip -tq "$ZIP" >/dev/null 2>&1; then
       break
     fi
     rm -f "$ZIP"

@@ -35,8 +35,13 @@ dev/           → servidor de prueba local (simula la planilla, no hace falta G
 [tools/sepa.sh](tools/sepa.sh) descarga el último archivo diario del
 [SEPA](https://datos.produccion.gob.ar/dataset/sepa-precios) (~330 MB), y
 [tools/sepa.js](tools/sepa.js) se queda con nombre, marca y contenido por código de barras y lo
-guarda en archivos chicos `web/sepa/<6 dígitos>.json` (~4,5 MB en total). GitHub lo arma al
-publicar y lo renueva el día 1 de cada mes. Para armarlo en la compu: `bash tools/sepa.sh`.
+guarda en archivos chicos `web/sepa/<6 dígitos>.json` (~4,5 MB en total), que quedan guardados
+en el repositorio. GitHub intenta renovarlo el día 1 de cada mes, pero el servidor del SEPA suele
+rechazar las descargas desde GitHub. Para renovarlo desde la compu:
+
+```bash
+bash tools/sepa.sh && git add web/sepa && git commit -m "Catálogo SEPA actualizado" && git push
+```
 
 ## Instalación (una sola vez, ~15 minutos)
 
