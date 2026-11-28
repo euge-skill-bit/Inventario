@@ -1,10 +1,13 @@
-# Publica la carpeta web/ en GitHub Pages cada vez que se sube un cambio a main.
+# Publica la carpeta web/ en GitHub Pages, junto con el catálogo SEPA (web/sepa/).
+# Corre al subir cambios a main, a mano, y el día 1 de cada mes para renovar el catálogo.
 name: Publicar app
 
 on:
   push:
     branches: [main]
-    paths: ['web/**', '.github/workflows/pages.yml']
+    paths: ['web/**', 'tools/**', '.github/workflows/pages.yml']
+  schedule:
+    - cron: '0 9 1 * *'
   workflow_dispatch:
 
 permissions:
@@ -24,6 +27,23 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Mes actual
+        id: mes
+        run: echo "mes=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      # El catálogo se arma una vez por mes; los demás despliegues reutilizan el guardado.
+      - name: Catálogo SEPA guardado
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: web/sepa
+          key: sepa-${{ steps.mes.outputs.mes }}-${{ hashFiles('tools/sepa.js', 'tools/sepa.sh') }}
+
+      - name: Armar catálogo SEPA
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash tools/sepa.sh
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -32,6 +32,18 @@ const HOJAS = {
     cols: ['id', 'ean', 'nombre', 'cantidad', 'agregado', 'comprado', 'origen', 'usuario'],
     texto: ['id', 'ean'],
   },
+  // Mínimo propio por nombre de producto (si no hay, se usa CONFIG.UMBRAL_COMPRA).
+  minimos: {
+    nombre: 'Minimos',
+    cols: ['nombre', 'minimo', 'actualizado', 'usuario'],
+    texto: [],
+  },
+  // Registro de lo que se borra del inventario, para poder rastrear o recuperar.
+  historial: {
+    nombre: 'Historial',
+    cols: ['fecha', 'accion', 'usuario', 'detalle'],
+    texto: [],
+  },
 };
 
 const ZONA = 'America/Argentina/Buenos_Aires';
@@ -161,6 +173,7 @@ const ACCIONES = {
       validarItem(Object.assign({}, d, { cantidad: l.cantidad, vencimiento: l.vencimiento || '' })));
     items.forEach((item) => agregarLote(item, usuario));
     const item = items[0];
+    if (d.minimo !== undefined) guardarMinimo(item.nombre, d.minimo, usuario);
     if (item.ean) {
       guardarEnCatalogo({ ean: item.ean, nombre: item.nombre, marca: item.marca, presentacion: item.peso, fuente: 'manual' }, false);
     }
@@ -177,9 +190,19 @@ const ACCIONES = {
     const antes = num(fila.cantidad);
     const nuevo = validarItem(Object.assign({}, fila, d), true);
     Object.assign(fila, nuevo, { actualizado: ahoraIso(), usuario });
-    if (fila.cantidad <= 0) borrarFila('inventario', fila);
+    if (fila.cantidad <= 0) borrarFila('inventario', fila, usuario, 'quedó en 0 (editado)');
     else escribir('inventario', fila);
-    if (fila.cantidad < antes) revisarCompra(fila, usuario);
+    if (d.minimo !== undefined) guardarMinimo(fila.nombre, d.minimo, usuario);
+    if (fila.cantidad < antes || d.minimo !== undefined) revisarCompra(fila, usuario);
+    return estado();
+  },
+
+  /** Cambia el mínimo de un producto (por nombre). Vacío = usar el general. */
+  minimo: (d, usuario) => {
+    const nombre = texto(d.nombre, 80);
+    if (!nombre) throw new Error('Falta el nombre');
+    guardarMinimo(nombre, d.minimo, usuario);
+    revisarCompra({ nombre }, usuario);
     return estado();
   },
 
@@ -191,7 +214,7 @@ const ACCIONES = {
     fila.cantidad = num(fila.cantidad) + delta;
     fila.actualizado = ahoraIso();
     fila.usuario = usuario;
-    if (fila.cantidad <= 0) borrarFila('inventario', fila);
+    if (fila.cantidad <= 0) borrarFila('inventario', fila, usuario, 'se terminó');
     else escribir('inventario', fila);
     if (delta < 0) revisarCompra(fila, usuario);
     return estado();
@@ -208,15 +231,15 @@ const ACCIONES = {
     lote.cantidad = num(lote.cantidad) - 1;
     lote.actualizado = ahoraIso();
     lote.usuario = usuario;
-    if (lote.cantidad <= 0) borrarFila('inventario', lote);
+    if (lote.cantidad <= 0) borrarFila('inventario', lote, usuario, 'se terminó (escaneado)');
     else escribir('inventario', lote);
     revisarCompra(lote, usuario);
     return Object.assign(estado(), { mensaje: 'Usaste 1: ' + lote.nombre });
   },
 
   /** Borra un lote (para corregir errores; no lo agrega a compras). */
-  eliminar: (d) => {
-    borrarFila('inventario', buscarPorId('inventario', d.id));
+  eliminar: (d, usuario) => {
+    borrarFila('inventario', buscarPorId('inventario', d.id), usuario, 'eliminado a mano');
     return estado();
   },
 
@@ -269,54 +292,100 @@ function agregarLote(item, usuario) {
 
 // ───────────────────────── Lógica de compras ─────────────────────────
 
-/** Si el total del producto quedó en el umbral o menos, lo agrega a la lista (si no estaba). */
-function revisarCompra(item, usuario) {
-  const clave = claveProducto(item);
-  const total = leer('inventario')
-    .filter((r) => claveProducto(r) === clave)
+// Para las compras, los productos se agrupan por NOMBRE: "Leche entera" de dos marcas
+// distintas cuenta como un solo producto, y aparece una sola vez en la lista.
+
+/** "Leche Entera " → "leche entera" (sin acentos ni mayúsculas ni espacios de más). */
+function claveCompra(r) {
+  return String(r.nombre || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function leerMinimos() {
+  const m = new Map();
+  leer('minimos').forEach((r) => {
+    if (r.minimo !== '' && isFinite(Number(r.minimo))) m.set(claveCompra(r), Number(r.minimo));
+  });
+  return m;
+}
+
+/** A partir de cuántas unidades (o menos) un producto pasa a la lista de compras. */
+function umbralDe(item, minimos) {
+  const m = (minimos || leerMinimos()).get(claveCompra(item));
+  return m === undefined ? CONFIG.UMBRAL_COMPRA : m;
+}
+
+function totalPorNombre(item) {
+  const clave = claveCompra(item);
+  return leer('inventario')
+    .filter((r) => claveCompra(r) === clave)
     .reduce((s, r) => s + num(r.cantidad), 0);
-  if (total > CONFIG.UMBRAL_COMPRA) return;
-  const yaEsta = leer('compras').some((c) => !c.comprado && claveProducto(c) === clave);
+}
+
+/** Guarda (o borra, si viene vacío) el mínimo propio de un producto. */
+function guardarMinimo(nombre, valor, usuario) {
+  const clave = claveCompra({ nombre });
+  if (!clave) return;
+  const existente = leer('minimos').find((r) => claveCompra(r) === clave);
+  const vacio = valor === '' || valor === null || valor === undefined;
+  const n = Math.max(0, Math.round(num(valor)));
+  if (vacio) {
+    if (existente) borrarFila('minimos', existente);
+    return;
+  }
+  if (existente) {
+    if (Number(existente.minimo) === n) return;
+    Object.assign(existente, { minimo: n, actualizado: ahoraIso(), usuario });
+    escribir('minimos', existente);
+  } else {
+    insertar('minimos', { nombre: texto(nombre, 80), minimo: n, actualizado: ahoraIso(), usuario });
+  }
+}
+
+/** Si el total del producto (por nombre) quedó en su mínimo o menos, lo agrega a la lista. */
+function revisarCompra(item, usuario) {
+  const total = totalPorNombre(item);
+  if (total > umbralDe(item)) return;
+  const clave = claveCompra(item);
+  const yaEsta = leer('compras').some((c) => !c.comprado && claveCompra(c) === clave);
   if (yaEsta) return;
   insertar('compras', {
-    id: nuevoId(), ean: item.ean || '', nombre: item.nombre, cantidad: 1,
+    id: nuevoId(), ean: '', nombre: item.nombre, cantidad: 1,
     agregado: ahoraIso(), comprado: '', origen: total > 0 ? 'queda ' + total : 'se terminó', usuario,
   });
 }
 
 /**
- * Después de cargar stock: si ahora hay más que el umbral, tacha lo pendiente de la lista;
- * si sigue en el umbral o menos (por ejemplo, cargaste 1), se asegura de que esté en la lista.
+ * Después de cargar stock: si ahora hay más que el mínimo, tacha lo pendiente de la lista;
+ * si sigue en el mínimo o menos (por ejemplo, cargaste 1), se asegura de que esté en la lista.
  */
 function tacharDeCompras(item, usuario) {
-  const clave = claveProducto(item);
-  const total = leer('inventario')
-    .filter((r) => claveProducto(r) === clave)
-    .reduce((s, r) => s + num(r.cantidad), 0);
-  if (total <= CONFIG.UMBRAL_COMPRA) {
+  if (totalPorNombre(item) <= umbralDe(item)) {
     revisarCompra(item, usuario);
     return;
   }
+  const clave = claveCompra(item);
   leer('compras')
-    .filter((c) => !c.comprado && claveProducto(c) === clave)
+    .filter((c) => !c.comprado && claveCompra(c) === clave)
     .forEach((c) => { c.comprado = ahoraIso(); escribir('compras', c); });
 }
 
-/** Revisa todo el inventario y suma a la lista lo que tenga el umbral o menos. Devuelve cuántos agregó. */
+/** Revisa todo el inventario y suma a la lista lo que esté en su mínimo o menos. Devuelve cuántos agregó. */
 function sincronizarCompras(usuario) {
+  const minimos = leerMinimos();
   const totales = new Map();
   leer('inventario').forEach((r) => {
-    const k = claveProducto(r);
+    const k = claveCompra(r);
     const t = totales.get(k) || { item: r, total: 0 };
     t.total += num(r.cantidad);
     totales.set(k, t);
   });
-  const pendientes = new Set(leer('compras').filter((c) => !c.comprado).map(claveProducto));
+  const pendientes = new Set(leer('compras').filter((c) => !c.comprado).map(claveCompra));
   let agregados = 0;
   totales.forEach((t, k) => {
-    if (t.total > CONFIG.UMBRAL_COMPRA || pendientes.has(k)) return;
+    if (t.total > umbralDe(t.item, minimos) || pendientes.has(k)) return;
     insertar('compras', {
-      id: nuevoId(), ean: t.item.ean || '', nombre: t.item.nombre, cantidad: 1,
+      id: nuevoId(), ean: '', nombre: t.item.nombre, cantidad: 1,
       agregado: ahoraIso(), comprado: '', origen: 'queda ' + t.total, usuario,
     });
     agregados++;
@@ -398,16 +467,24 @@ function estado() {
     inventario: leer('inventario').map(limpiar),
     compras: leer('compras').map(limpiar),
     umbral: CONFIG.UMBRAL_COMPRA,
+    minimos: Object.fromEntries(leerMinimos()),
     // La app usa este número para saber qué funciones tiene el script publicado.
-    version: 2,
+    version: 3,
   };
 }
 
 function hoja(k) {
-  const sh = planilla().getSheetByName(HOJAS[k].nombre);
-  if (!sh) throw new Error('Falta la hoja ' + HOJAS[k].nombre + '. ¿Ejecutaste setup?');
-  // Si se agregaron columnas en una versión nueva, completa los títulos que falten.
+  const ss = planilla();
   const cols = HOJAS[k].cols;
+  let sh = ss.getSheetByName(HOJAS[k].nombre);
+  if (!sh) {
+    // Hojas agregadas en versiones nuevas: se crean solas la primera vez.
+    sh = ss.insertSheet(HOJAS[k].nombre);
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    return sh;
+  }
+  // Si se agregaron columnas en una versión nueva, completa los títulos que falten.
   if (sh.getLastColumn() < cols.length) {
     sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
   }
@@ -425,7 +502,7 @@ function leer(k) {
       h.cols.forEach((c, j) => { o[c] = normalizar(c, fila[j]); });
       return o;
     })
-    .filter((o) => o.nombre !== '' || o.ean !== '');
+    .filter((o) => h.cols.some((c) => o[c] !== '' && o[c] !== 0));
 }
 
 function normalizar(col, v) {
@@ -448,8 +525,15 @@ function escribir(k, o) {
   hoja(k).getRange(o._fila, 1, 1, HOJAS[k].cols.length).setValues([aFila(k, o)]);
 }
 
-function borrarFila(k, o) {
+function borrarFila(k, o, usuario, motivo) {
   hoja(k).deleteRow(o._fila);
+  if (k === 'inventario') {
+    insertar('historial', {
+      fecha: ahoraIso(), accion: motivo || 'borrado', usuario: usuario || '',
+      detalle: [o.nombre, o.marca, o.peso, num(o.cantidad) > 0 ? 'cant. ' + num(o.cantidad) : '',
+        o.vencimiento ? 'vence ' + o.vencimiento : '', o.ubicacion, o.ean].filter(Boolean).join(' · '),
+    });
+  }
 }
 
 function buscarPorId(k, id) {

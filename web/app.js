@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.3.2';
+const VERSION = '0.4.0';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -14,6 +14,7 @@ const app = {
   inventario: [],
   compras: [],
   umbral: 1,
+  minimos: {},
   filtro: 'todos',
   busqueda: '',
   vista: 'almacen',
@@ -32,36 +33,79 @@ function guardarLS(k, v) {
   try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ }
 }
 
-// ───────────────────────── API ─────────────────────────
+// ───────────────────────── API y modo sin conexión ─────────────────────────
+//
+// Si no hay internet, los cambios se guardan en una cola en el celular, se ven al instante
+// y se envían en orden cuando vuelve la conexión.
+
+const LS_COLA = 'inv.cola';
+const ESCRITURAS = new Set(['agregar', 'actualizar', 'sumar', 'consumir', 'eliminar', 'minimo',
+  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar']);
+// Estas se muestran antes de que responda la planilla, para que se sientan instantáneas.
+const OPTIMISTAS = new Set(['sumar', 'compraMarcar']);
+
+class ErrorRed extends Error {}
+
+let cola = leerLS(LS_COLA, []);
+let enLinea = true;
+let enviandoCola = false;
+
+/** Llamada directa a la planilla. Tira ErrorRed si no hay conexión. */
+async function llamar(accion, datos) {
+  let r;
+  try {
+    r = await fetch(config.url, {
+      method: 'POST',
+      // text/plain evita el "preflight" CORS, que Apps Script no soporta.
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ accion, datos, clave: config.clave, usuario: config.nombre || '' }),
+    });
+  } catch (e) {
+    throw new ErrorRed('Sin conexión con la planilla');
+  }
+  if (r.status >= 500) throw new ErrorRed('La planilla no responde (' + r.status + ')');
+  if (!r.ok) throw new Error('El servidor respondió ' + r.status);
+  let j;
+  try { j = await r.json(); } catch (e) {
+    throw new Error('Respuesta inesperada. Revisá que la dirección termine en /exec');
+  }
+  if (!j.ok) throw new Error(j.error || 'Error desconocido');
+  return j;
+}
 
 async function api(accion, datos = {}) {
   if (!config.url || !config.clave) {
     irA('ajustes');
     throw new Error('Primero configurá la conexión');
   }
+  const escritura = ESCRITURAS.has(accion);
+  // Con cambios pendientes, lo nuevo va detrás en la cola para respetar el orden.
+  if (escritura && cola.length) {
+    encolar(accion, datos, false);
+    enviarCola();
+    return { ok: true, offline: true };
+  }
+  if (accion === 'estado' && cola.length) {
+    await enviarCola();
+    return { ok: true };
+  }
+  const optimista = OPTIMISTAS.has(accion);
+  if (optimista) aplicarLocal(accion, datos);
   ocupado(1);
   try {
-    let r;
-    try {
-      r = await fetch(config.url, {
-        method: 'POST',
-        // text/plain evita el "preflight" CORS, que Apps Script no soporta.
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ accion, datos, clave: config.clave, usuario: config.nombre || '' }),
-      });
-    } catch (e) {
-      marcarOffline(true);
-      throw new Error('Sin conexión con la planilla');
-    }
-    marcarOffline(false);
-    if (!r.ok) throw new Error('El servidor respondió ' + r.status);
-    let j;
-    try { j = await r.json(); } catch (e) {
-      throw new Error('Respuesta inesperada. Revisá que la dirección termine en /exec');
-    }
-    if (!j.ok) throw new Error(j.error || 'Error desconocido');
+    const j = await llamar(accion, datos);
+    marcarRed(true);
     if (j.inventario) aplicarEstado(j);
     return j;
+  } catch (e) {
+    if (e instanceof ErrorRed) {
+      marcarRed(false);
+      if (escritura) {
+        encolar(accion, datos, optimista);
+        return { ok: true, offline: true, mensaje: 'Sin conexión: quedó guardado en el celular y se envía al volver internet' };
+      }
+    }
+    throw e;
   } finally {
     ocupado(-1);
   }
@@ -71,7 +115,7 @@ async function api(accion, datos = {}) {
 async function hacer(accion, datos, mensajeOk) {
   try {
     const j = await api(accion, datos);
-    if (j.mensaje || mensajeOk) toast(j.mensaje || mensajeOk);
+    if (j.mensaje || (mensajeOk && !j.offline)) toast(j.mensaje || mensajeOk);
     return true;
   } catch (e) {
     toast(e.message, true);
@@ -79,18 +123,26 @@ async function hacer(accion, datos, mensajeOk) {
   }
 }
 
+/** Estado que manda la planilla, más los cambios que todavía están en la cola. */
 function aplicarEstado(j) {
   app.inventario = j.inventario || [];
   app.compras = j.compras || [];
   app.umbral = j.umbral ?? 1;
+  app.minimos = j.minimos || {};
   app.versionApi = j.version || 1;
   app.ultimaCarga = Date.now();
-  guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, umbral: app.umbral });
+  for (const op of cola) aplicarLocal(op.accion, op.datos);
+  guardarCache();
   render();
+}
+
+function guardarCache() {
+  guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, umbral: app.umbral, minimos: app.minimos });
 }
 
 async function refrescar() {
   if (!config.url) return;
+  if (cola.length) return enviarCola();
   try {
     const j = await api('estado');
     if (j.mensaje) toast(j.mensaje);
@@ -102,8 +154,184 @@ function ocupado(d) {
   $('#btn-refrescar').classList.toggle('girando', app.pendientes > 0);
 }
 
-function marcarOffline(si) {
-  $('#estado-red').hidden = !si;
+function marcarRed(conectado) {
+  enLinea = conectado;
+  actualizarIndicador();
+}
+
+function actualizarIndicador() {
+  const el = $('#estado-red');
+  const n = cola.length;
+  const pend = n ? `${n} ${n === 1 ? 'cambio' : 'cambios'} sin enviar` : '';
+  el.textContent = !enLinea ? ['Sin conexión', pend].filter(Boolean).join(' · ') : pend;
+  el.hidden = enLinea && !n;
+}
+
+function nuevoTmp() {
+  return 'tmp-' + Math.random().toString(36).slice(2, 10);
+}
+
+/** Guarda un cambio en la cola (y lo muestra), resolviendo lo que apunta a cosas creadas sin conexión. */
+function encolar(accion, datos, yaAplicado) {
+  datos = JSON.parse(JSON.stringify(datos || {}));
+  const id = String(datos.id || '');
+  if (id.startsWith('tmp-') && ajustarPendiente(accion, datos)) {
+    if (!yaAplicado) aplicarLocal(accion, datos);
+    persistirCola();
+    return;
+  }
+  if (accion === 'agregar') {
+    const lotes = datos.lotes && datos.lotes.length
+      ? datos.lotes : [{ cantidad: datos.cantidad, vencimiento: datos.vencimiento }];
+    lotes.forEach((l) => { l.tmpId = nuevoTmp(); });
+    datos.lotes = lotes;
+  }
+  if (accion === 'compraAgregar') datos.tmpId = nuevoTmp();
+  cola.push({ accion, datos });
+  if (!yaAplicado) aplicarLocal(accion, datos);
+  persistirCola();
+}
+
+/** Cambios sobre algo agregado sin conexión: se corrige el pedido que todavía no se envió. */
+function ajustarPendiente(accion, datos) {
+  const id = String(datos.id);
+  for (let i = 0; i < cola.length; i++) {
+    const op = cola[i];
+    if (op.accion === 'agregar') {
+      const lote = (op.datos.lotes || []).find((l) => l.tmpId === id);
+      if (!lote) continue;
+      if (accion === 'eliminar') lote.cantidad = 0;
+      if (accion === 'sumar') lote.cantidad = Number(lote.cantidad) + Number(datos.delta);
+      if (accion === 'actualizar') {
+        lote.cantidad = datos.cantidad;
+        lote.vencimiento = datos.vencimiento;
+        for (const c of ['nombre', 'marca', 'ean', 'peso', 'ubicacion', 'minimo']) {
+          if (datos[c] !== undefined) op.datos[c] = datos[c];
+        }
+      }
+      op.datos.lotes = op.datos.lotes.filter((l) => Number(l.cantidad) > 0);
+      if (!op.datos.lotes.length) cola.splice(i, 1);
+      else Object.assign(op.datos, { cantidad: op.datos.lotes[0].cantidad, vencimiento: op.datos.lotes[0].vencimiento });
+      return true;
+    }
+    if (op.accion === 'compraAgregar' && op.datos.tmpId === id) {
+      // Si se borra o se marca como comprado algo agregado sin conexión, ya no hace falta enviarlo.
+      if (accion === 'compraEliminar' || (accion === 'compraMarcar' && datos.comprado)) cola.splice(i, 1);
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Aplica un cambio sobre los datos que se ven en pantalla (sin esperar a la planilla). */
+function aplicarLocal(accion, d) {
+  const inv = app.inventario;
+  const quitarSiCero = (l) => { if (Number(l.cantidad) <= 0) app.inventario = app.inventario.filter((x) => x !== l); };
+  if (accion === 'agregar') {
+    for (const l of d.lotes || [{ cantidad: d.cantidad, vencimiento: d.vencimiento }]) {
+      const nuevo = { id: l.tmpId || nuevoTmp(), ean: d.ean || '', nombre: d.nombre, marca: d.marca || '',
+        cantidad: Number(l.cantidad), vencimiento: l.vencimiento || '', ubicacion: d.ubicacion || '', peso: d.peso || '' };
+      const igual = inv.find((x) => claveProducto(x) === claveProducto(nuevo) && x.vencimiento === nuevo.vencimiento &&
+        x.ubicacion === nuevo.ubicacion && (x.peso || '') === nuevo.peso);
+      if (igual) igual.cantidad = Number(igual.cantidad) + nuevo.cantidad;
+      else inv.push(nuevo);
+    }
+  } else if (accion === 'sumar') {
+    const l = inv.find((x) => x.id === d.id);
+    if (l) { l.cantidad = Number(l.cantidad) + Number(d.delta); quitarSiCero(l); }
+  } else if (accion === 'actualizar') {
+    const l = inv.find((x) => x.id === d.id);
+    if (l) {
+      for (const c of ['ean', 'nombre', 'marca', 'cantidad', 'vencimiento', 'ubicacion', 'peso']) if (d[c] !== undefined) l[c] = d[c];
+      quitarSiCero(l);
+    }
+  } else if (accion === 'consumir') {
+    const l = inv.filter((x) => x.ean === d.ean)
+      .sort((a, b) => (a.vencimiento || '9999') < (b.vencimiento || '9999') ? -1 : 1)[0];
+    if (l) { l.cantidad = Number(l.cantidad) - 1; quitarSiCero(l); }
+  } else if (accion === 'eliminar') {
+    app.inventario = inv.filter((x) => x.id !== d.id);
+  } else if (accion === 'compraAgregar') {
+    app.compras.push({ id: d.tmpId || nuevoTmp(), nombre: d.nombre, cantidad: d.cantidad || 1, comprado: '', origen: 'manual', usuario: config.nombre || '' });
+  } else if (accion === 'compraMarcar') {
+    const c = app.compras.find((x) => x.id === d.id);
+    if (c) c.comprado = d.comprado ? 'sí' : '';
+  } else if (accion === 'compraEliminar') {
+    app.compras = app.compras.filter((x) => x.id !== d.id);
+  } else if (accion === 'comprasLimpiar') {
+    app.compras = app.compras.filter((x) => !x.comprado);
+  }
+  if ((accion === 'agregar' || accion === 'actualizar' || accion === 'minimo') && d.minimo !== undefined && d.nombre) {
+    app.minimos = app.minimos || {};
+    if (d.minimo === '' || d.minimo === null) delete app.minimos[claveCompra(d)];
+    else app.minimos[claveCompra(d)] = Number(d.minimo);
+  }
+  guardarCache();
+  render();
+}
+
+function persistirCola() {
+  guardarLS(LS_COLA, cola);
+  actualizarIndicador();
+}
+
+let promesaCola = null;
+let repetirCola = false;
+
+/**
+ * Envía en orden los cambios guardados sin conexión. Si ya hay un envío en curso,
+ * se anota para repetir apenas termine (por ejemplo, si volvió internet a mitad de camino).
+ */
+function enviarCola() {
+  if (promesaCola) {
+    repetirCola = true;
+    return promesaCola;
+  }
+  promesaCola = (async () => {
+    do {
+      repetirCola = false;
+      await enviarColaUnaVez();
+    } while (repetirCola && cola.length);
+  })().finally(() => { promesaCola = null; });
+  return promesaCola;
+}
+
+async function enviarColaUnaVez() {
+  if (enviandoCola || !cola.length || !config.url || !config.clave) return;
+  enviandoCola = true;
+  ocupado(1);
+  let fallidos = 0;
+  let enviados = 0;
+  try {
+    while (cola.length) {
+      const op = cola[0];
+      try {
+        await llamar(op.accion, op.datos);
+        enviados++;
+      } catch (e) {
+        if (e instanceof ErrorRed) { marcarRed(false); return; }
+        // La planilla rechazó el cambio (por ejemplo, otra persona ya lo había borrado): se descarta.
+        fallidos++;
+        console.warn('Cambio descartado', op, e);
+      }
+      cola.shift();
+      persistirCola();
+    }
+    marcarRed(true);
+    aplicarEstado(await llamar('estado', {}));
+    if (enviados || fallidos) {
+      toast(fallidos
+        ? `Se enviaron los cambios pendientes (${fallidos} no se pudieron aplicar)`
+        : 'Se enviaron los cambios hechos sin conexión ✓', Boolean(fallidos));
+    }
+  } catch (e) {
+    if (e instanceof ErrorRed) marcarRed(false);
+    else toast(e.message, true);
+  } finally {
+    enviandoCola = false;
+    ocupado(-1);
+    actualizarIndicador();
+  }
 }
 
 // ───────────────────────── Utilidades ─────────────────────────
@@ -118,6 +346,21 @@ function sinAcentos(s) {
 
 function claveProducto(r) {
   return r.ean ? 'ean:' + r.ean : 'n:' + String(r.nombre || '').trim().toLowerCase();
+}
+
+/** Para compras los productos se agrupan por nombre (igual que en el script). */
+function claveCompra(r) {
+  return sinAcentos(r.nombre).replace(/\s+/g, ' ').trim();
+}
+
+function umbralDe(nombre) {
+  const m = (app.minimos || {})[claveCompra({ nombre })];
+  return m === undefined ? app.umbral : m;
+}
+
+function totalPorNombre(nombre) {
+  const k = claveCompra({ nombre });
+  return app.inventario.filter((l) => claveCompra(l) === k).reduce((s, l) => s + Number(l.cantidad || 0), 0);
 }
 
 function diasHasta(iso) {
@@ -249,7 +492,7 @@ function renderAlmacen() {
     <article class="producto">
       <div class="producto-cab">
         <h3>${esc(g.nombre)} ${g.marca ? `<span class="marca">${esc(g.marca)}</span>` : ''}</h3>
-        <span class="total ${g.total <= app.umbral ? 'poco' : ''}">${g.total} en total${(() => {
+        <span class="total ${totalPorNombre(g.nombre) <= umbralDe(g.nombre) ? 'poco' : ''}">${g.total} en total${(() => {
           const p = pesoTotal(g.lotes);
           return p ? ' · ' + esc(p) : '';
         })()}</span>
@@ -326,6 +569,7 @@ function abrirItem(datos = {}, titulo) {
     f.pesoValor.value = numeroLindo(peso.valor);
     f.pesoUnidad.value = peso.unidad;
   }
+  mostrarMinimo(f.nombre.value);
   $('#lotes-form').innerHTML = '';
   agregarFilaLote(datos.cantidad ?? 1, datos.vencimiento || '');
   // Al editar se cambia un solo lote; al cargar se pueden sumar varias fechas.
@@ -333,6 +577,17 @@ function abrirItem(datos = {}, titulo) {
   $('#btn-eliminar').hidden = !editando;
   $('#dlg-item').showModal();
   if (!f.nombre.value) f.nombre.focus();
+}
+
+/** Completa el campo "Pasar a compras cuando queden" según el nombre del producto. */
+function mostrarMinimo(nombre) {
+  const f = $('#form-item');
+  const propio = (app.minimos || {})[claveCompra({ nombre })];
+  f.minimo.value = propio === undefined ? '' : propio;
+  f.minimo.placeholder = String(app.umbral);
+  $('#ayuda-minimo').textContent = propio === undefined
+    ? `Vacío = el general (${app.umbral}). Se aplica a todos los "${nombre || 'productos'}" de cualquier marca.`
+    : `Se aplica a todos los "${nombre}" de cualquier marca. Vacío = el general (${app.umbral}).`;
 }
 
 /** Agrega una fila "cantidad + vencimiento" al formulario. */
@@ -372,6 +627,12 @@ async function guardarItem(ev) {
   if (valor && !leerPeso(datos.peso)) return toast('El peso tiene que ser un número, por ejemplo 500 o 1,5', true);
   delete datos.pesoValor;
   delete datos.pesoUnidad;
+  // El mínimo se manda solo si cambió (vacío = volver al general).
+  const minimoNuevo = String(datos.minimo ?? '').trim();
+  const minimoActual = (app.minimos || {})[claveCompra(datos)];
+  const sinCambio = minimoNuevo === '' ? minimoActual === undefined : Number(minimoNuevo) === minimoActual;
+  if (sinCambio) delete datos.minimo;
+  else datos.minimo = minimoNuevo === '' ? '' : Math.max(0, Math.round(Number(minimoNuevo)));
 
   let lotes = cantidades.map((c, i) => ({ cantidad: c, vencimiento: vencimientos[i] || '' }));
   if (editando) {
@@ -424,13 +685,35 @@ async function escanear() {
   }
 
   toast('Buscando producto…');
-  let producto = null;
-  try { producto = (await api('buscar', { ean })).producto; } catch (e) { toast(e.message, true); }
+  // Se busca a la vez en el catálogo propio (planilla + Open Food Facts) y en el SEPA.
+  const [deSepa, deLaPlanilla] = await Promise.all([
+    buscarSepa(ean),
+    api('buscar', { ean }).then((j) => j.producto || null).catch(() => null),
+  ]);
+  // Gana lo que la familia corrigió a mano; después el SEPA; después Open Food Facts.
+  const producto = deLaPlanilla && deLaPlanilla.fuente === 'manual' ? deLaPlanilla : (deSepa || deLaPlanilla);
   abrirItem(
     // Si el producto no trae el contenido aparte, se busca en el nombre ("Aceite 900 ml").
     { ean, nombre: producto?.nombre || '', marca: producto?.marca || '', peso: producto?.presentacion || producto?.nombre || '' },
     producto ? 'Producto encontrado' : 'Producto nuevo: escribí el nombre'
   );
+}
+
+/**
+ * Busca un código en el catálogo SEPA (productos de supermercados argentinos), publicado
+ * junto a la app en sepa/<primeros 6 dígitos>.json.
+ */
+async function buscarSepa(ean) {
+  const codigo = String(ean).replace(/\D/g, '').replace(/^0+/, '');
+  if (codigo.length < 7) return null;
+  try {
+    const r = await fetch('sepa/' + codigo.slice(0, 6) + '.json');
+    if (!r.ok) return null;
+    const fila = (await r.json())[codigo];
+    return fila ? { ean, nombre: fila[0], marca: fila[1] || '', presentacion: fila[2] || '', fuente: 'sepa' } : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 // ───────────────────────── Ajustes y link familiar ─────────────────────────
@@ -508,13 +791,7 @@ function conectarEventos() {
     if (sumar) {
       const id = sumar.dataset.id;
       const delta = Number(sumar.dataset.sumar);
-      // Actualización optimista: se ve al instante y después se confirma con la planilla.
-      const lote = app.inventario.find((l) => l.id === id);
-      if (lote) {
-        lote.cantidad = Number(lote.cantidad) + delta;
-        if (lote.cantidad <= 0) app.inventario = app.inventario.filter((l) => l !== lote);
-        renderAlmacen();
-      }
+      // Se ve al instante (ver OPTIMISTAS) y después se confirma con la planilla.
       hacer('sumar', { id, delta }).then((ok) => { if (!ok) refrescar(); });
       return;
     }
@@ -571,8 +848,6 @@ function conectarEventos() {
   $('#lista-compras').addEventListener('click', (e) => {
     const marcar = e.target.closest('[data-marcar]');
     if (marcar) {
-      const c = app.compras.find((x) => x.id === marcar.dataset.marcar);
-      if (c) { c.comprado = marcar.checked ? 'sí' : ''; renderCompras(); }
       hacer('compraMarcar', { id: marcar.dataset.marcar, comprado: marcar.checked }).then((ok) => { if (!ok) refrescar(); });
       return;
     }
@@ -620,8 +895,16 @@ function conectarEventos() {
 
   // Al volver a la app, traer cambios de otras personas.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - app.ultimaCarga > 30000) refrescar();
+    if (document.visibilityState !== 'visible') return;
+    if (cola.length) enviarCola();
+    else if (Date.now() - app.ultimaCarga > 30000) refrescar();
   });
+  // Al volver internet, se mandan los cambios hechos sin conexión.
+  window.addEventListener('online', () => enviarCola());
+  setInterval(() => { if (cola.length && navigator.onLine !== false) enviarCola(); }, 30000);
+
+  // El mínimo depende del nombre: se actualiza mientras se escribe.
+  $('#form-item').nombre.addEventListener('input', (e) => mostrarMinimo(e.target.value.trim()));
 }
 
 // ───────────────────────── Inicio ─────────────────────────
@@ -631,8 +914,14 @@ function iniciar() {
   conectarEventos();
 
   const cache = leerLS(LS_CACHE, null);
-  if (cache) { app.inventario = cache.inventario || []; app.compras = cache.compras || []; app.umbral = cache.umbral ?? 1; }
+  if (cache) {
+    app.inventario = cache.inventario || [];
+    app.compras = cache.compras || [];
+    app.umbral = cache.umbral ?? 1;
+    app.minimos = cache.minimos || {};
+  }
   render();
+  actualizarIndicador();
 
   const vinoPorLink = leerLinkFamilia();
   if (!config.url || !config.clave || !config.nombre) {

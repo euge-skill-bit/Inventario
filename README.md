@@ -7,20 +7,36 @@ compartida por la familia. Todo gratis.
 ```
 apps-script/   → el "servidor": código que va pegado a la planilla (Code.gs)
 web/           → la app que se instala en el celular
+tools/         → arma el catálogo SEPA (lo corre GitHub al publicar)
 dev/           → servidor de prueba local (simula la planilla, no hace falta Google)
 ```
 
 ## Qué hace
 
-- **Agregar** productos escaneando el código de barras (busca el nombre en Open Food Facts) o a mano.
-- **Lotes con vencimiento**: el mismo producto puede tener varias filas con fechas distintas.
+- **Agregar** productos escaneando el código de barras o a mano. El nombre, la marca y el contenido se buscan en:
+  1. lo que la familia ya cargó o corrigió (hoja *Catalogo*),
+  2. el **catálogo SEPA** (Precios Claros, ~80.000 productos de supermercados argentinos),
+  3. Open Food Facts.
+- **Lotes con vencimiento**: el mismo producto puede tener varias filas con fechas distintas, y se pueden cargar varias de una vez.
 - **Colores**: rojo = vencido o vence hoy, amarillo = vence en 7 días o menos.
 - **Usé uno**: escaneás algo que ya está y descuenta 1 del lote que vence primero.
-- **Lista de compras automática**: cuando de un producto queda **1** (sumando todos sus lotes), pasa a la lista.
-  Cuando cargás stock de algo que estaba en la lista, se tacha solo.
+- **Lista de compras automática**: cuando de un producto quedan **1 o menos** (o su mínimo propio), pasa a la lista.
+  Para esto los productos se agrupan **por nombre**: "Leche entera" de dos marcas cuenta como uno solo.
+  Cuando cargás más que el mínimo, se tacha solo.
+- **Mínimo por producto**: en el formulario, "Pasar a compras cuando queden" (hoja *Minimos*).
+- **Sin conexión**: los cambios se guardan en el celular y se envían solos al volver internet.
+- **Historial**: cada producto que se borra queda anotado en la hoja *Historial* (qué, quién y cuándo).
 - **Compartir lista** por WhatsApp, Keep, etc.
 - **Varias personas**: cada una pone su nombre y se registra quién hizo cada cambio.
 - **Aviso por mail** todos los lunes con lo que vence en los próximos 7 días.
+
+## Catálogo SEPA
+
+[tools/sepa.sh](tools/sepa.sh) descarga el último archivo diario del
+[SEPA](https://datos.produccion.gob.ar/dataset/sepa-precios) (~330 MB), y
+[tools/sepa.js](tools/sepa.js) se queda con nombre, marca y contenido por código de barras y lo
+guarda en archivos chicos `web/sepa/<6 dígitos>.json` (~4,5 MB en total). GitHub lo arma al
+publicar y lo renueva el día 1 de cada mes. Para armarlo en la compu: `bash tools/sepa.sh`.
 
 ## Instalación (una sola vez, ~15 minutos)
 
@@ -94,7 +110,8 @@ Abrí <http://localhost:8080>, y en Ajustes poné URL `http://localhost:8080/api
 Usa el mismo `Code.gs` con una planilla simulada guardada en `dev/datos-prueba.json`.
 Los códigos `7790070410122`, `7790580123456` y `7791234567890` simulan productos encontrados.
 
-## Próximas etapas
+## Importante al actualizar el script
 
-- Catálogo SEPA (productos de supermercados argentinos) para encontrar más códigos.
-- Modo sin conexión: guardar cambios en el celular y sincronizarlos al volver internet.
+Pegá el código nuevo **en el mismo proyecto de Apps Script** (*Almacén API*) y publicá una
+**nueva versión** de la implementación existente. Si se pega en un proyecto nuevo y se ejecuta
+`setup`, se crea otra planilla vacía con otra clave, y la app queda conectada a esa.
