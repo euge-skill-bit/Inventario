@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';

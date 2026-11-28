@@ -136,10 +136,15 @@
   <!-- Cámara -->
   <div id="camara" class="camara" hidden>
     <video id="video" playsinline muted></video>
-    <div id="lector-respaldo"></div>
+    <div id="lector-respaldo" hidden></div>
     <div class="mira"></div>
     <div class="camara-pie">
       <p id="camara-msg">Apuntá al código de barras</p>
+      <p id="camara-diag" class="camara-diag"></p>
+      <div class="botones">
+        <button id="cam-linterna" class="boton secundario" hidden>💡 Linterna</button>
+        <button id="cam-cambiar" class="boton secundario" hidden>🔄 Cambiar cámara</button>
+      </div>
       <div class="botones">
         <button id="cam-manual" class="boton secundario">Escribir código</button>
         <button id="cam-cerrar" class="boton">Cerrar</button>
