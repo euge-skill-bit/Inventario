@@ -9,7 +9,10 @@ const Escaner = (() => {
   const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
   const RESPALDO_URL = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
   const LS_CAMARA = 'inv.camara';
+  const LS_LECTOR = 'inv.lector';
   const SEGUNDOS_AYUDA = 8;
+  // Si el lector del teléfono no encuentra nada en este tiempo, se pasa solo al alternativo.
+  const SEGUNDOS_CAMBIO_AUTO = 6;
 
   let resolver = null;
   let stream = null;
@@ -23,15 +26,20 @@ const Escaner = (() => {
   let inicio = 0;
   let cuadros = 0;
   let ultimoError = '';
+  let nativoOk = false;
+  let cambioAutoHecho = false;
+  let cambiando = false;
 
   const $ = (id) => document.getElementById(id);
 
-  function leerCamaraGuardada() {
-    try { return localStorage.getItem(LS_CAMARA); } catch (e) { return null; }
+  function leerLS(k) {
+    try { return localStorage.getItem(k); } catch (e) { return null; }
   }
-  function guardarCamara(id) {
-    try { localStorage.setItem(LS_CAMARA, id); } catch (e) { /* sin almacenamiento */ }
+  function guardarLS(k, v) {
+    try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ }
   }
+  const leerCamaraGuardada = () => leerLS(LS_CAMARA);
+  const guardarCamara = (id) => guardarLS(LS_CAMARA, id);
 
   async function abrir() {
     if (resolver) return null;
@@ -40,9 +48,14 @@ const Escaner = (() => {
     $('camara-diag').textContent = '';
     $('cam-linterna').hidden = true;
     $('cam-cambiar').hidden = true;
+    $('cam-lector').hidden = true;
+    cambioAutoHecho = false;
     const promesa = new Promise((r) => { resolver = r; });
     try {
-      motor = (await nativoDisponible()) ? 'nativo' : 'respaldo';
+      nativoOk = await nativoDisponible();
+      // Se usa el lector que funcionó la última vez; si no hay registro, el del teléfono.
+      motor = nativoOk && leerLS(LS_LECTOR) !== 'respaldo' ? 'nativo' : 'respaldo';
+      $('cam-lector').hidden = !nativoOk;
       await iniciar(leerCamaraGuardada());
     } catch (err) {
       console.error(err);
@@ -184,6 +197,11 @@ const Escaner = (() => {
       ultimoError ? 'error: ' + ultimoError : '',
     ].filter(Boolean);
     $('camara-diag').textContent = partes.join(' · ');
+    if (motor === 'nativo' && !cambioAutoHecho && seg >= SEGUNDOS_CAMBIO_AUTO) {
+      cambioAutoHecho = true;
+      cambiarLector('Probando con el lector alternativo…');
+      return;
+    }
     if (seg >= SEGUNDOS_AYUDA) {
       $('camara-msg').textContent = camaras.length > 1
         ? '¿No lo lee? Alejá un poco el teléfono (20–30 cm), buscá más luz o probá "Cambiar cámara".'
@@ -204,6 +222,22 @@ const Escaner = (() => {
       $('camara-msg').textContent = 'Esa cámara no se pudo abrir. Probá con otra.';
       camaraActual = siguiente.deviceId;
     }
+  }
+
+  /** Pasa del lector del teléfono al alternativo, o al revés, con la misma cámara. */
+  async function cambiarLector(mensaje) {
+    if (!nativoOk || cambiando || !resolver) return;
+    cambiando = true;
+    const cam = camaraActual;
+    await apagarCamara();
+    motor = motor === 'nativo' ? 'respaldo' : 'nativo';
+    $('camara-msg').textContent = mensaje || 'Apuntá al código de barras';
+    try {
+      if (resolver) await iniciar(cam);
+    } catch (err) {
+      $('camara-msg').textContent = 'No se pudo cambiar de lector: ' + (err.message || err);
+    }
+    cambiando = false;
   }
 
   async function alternarLinterna() {
@@ -238,6 +272,8 @@ const Escaner = (() => {
     resolver = null;
     apagarCamara();
     $('camara').hidden = true;
+    // Recordar el lector que funcionó para usarlo directo la próxima vez.
+    if (valor) guardarLS(LS_LECTOR, motor);
     if (valor && navigator.vibrate) navigator.vibrate(80);
     r(valor ? String(valor).trim() : null);
   }
@@ -246,6 +282,7 @@ const Escaner = (() => {
     $('cam-cerrar').addEventListener('click', () => terminar(null));
     $('cam-cambiar').addEventListener('click', cambiarCamara);
     $('cam-linterna').addEventListener('click', alternarLinterna);
+    $('cam-lector').addEventListener('click', () => { cambioAutoHecho = true; cambiarLector(); });
     $('cam-manual').addEventListener('click', () => {
       const v = prompt('Código de barras (los números de abajo):');
       const limpio = v ? v.replace(/\D/g, '') : '';
