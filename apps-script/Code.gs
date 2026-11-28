@@ -113,7 +113,7 @@ function doPost(e) {
 
   const lock = LockService.getScriptLock();
   try {
-    if (pedido.accion !== 'estado') lock.waitLock(20000);
+    lock.waitLock(20000);
     const res = accion(pedido.datos || {}, String(pedido.usuario || '').slice(0, 40));
     return responder(Object.assign({ ok: true }, res));
   } catch (err) {
@@ -130,7 +130,11 @@ function responder(obj) {
 // ───────────────────────── Acciones ─────────────────────────
 
 const ACCIONES = {
-  estado: () => estado(),
+  /** Al actualizar, también completa la lista de compras con lo que quedó en 1 o menos. */
+  estado: (d, usuario) => {
+    const agregados = sincronizarCompras(usuario);
+    return Object.assign(estado(), agregados ? { mensaje: agregados + ' producto(s) sumados a la lista de compras' } : {});
+  },
 
   /** Busca un código de barras: primero en el catálogo propio, después en Open Food Facts. */
   buscar: (d) => {
@@ -146,28 +150,25 @@ const ACCIONES = {
   },
 
   /** Agrega stock. Si ya existe un lote igual (mismo producto, vencimiento y lugar) suma la cantidad. */
+  /**
+   * Agrega stock. Acepta `lotes: [{cantidad, vencimiento}, ...]` para cargar el mismo
+   * producto con varias fechas de una vez (si no viene, usa cantidad y vencimiento sueltos).
+   */
   agregar: (d, usuario) => {
-    const item = validarItem(d);
-    const inv = leer('inventario');
-    const existente = inv.find((r) =>
-      claveProducto(r) === claveProducto(item) &&
-      r.vencimiento === item.vencimiento &&
-      r.ubicacion === item.ubicacion &&
-      r.peso === item.peso);
-    const ahora = ahoraIso();
-    if (existente) {
-      existente.cantidad = num(existente.cantidad) + item.cantidad;
-      existente.actualizado = ahora;
-      existente.usuario = usuario;
-      escribir('inventario', existente);
-    } else {
-      insertar('inventario', Object.assign(item, { id: nuevoId(), alta: ahora, actualizado: ahora, usuario }));
-    }
+    const lotes = Array.isArray(d.lotes) && d.lotes.length ? d.lotes.slice(0, 30) : [d];
+    // Se valida todo antes de escribir, para no dejar una carga a medias.
+    const items = lotes.map((l) =>
+      validarItem(Object.assign({}, d, { cantidad: l.cantidad, vencimiento: l.vencimiento || '' })));
+    items.forEach((item) => agregarLote(item, usuario));
+    const item = items[0];
     if (item.ean) {
       guardarEnCatalogo({ ean: item.ean, nombre: item.nombre, marca: item.marca, presentacion: item.peso, fuente: 'manual' }, false);
     }
-    tacharDeCompras(item);
-    return Object.assign(estado(), { mensaje: 'Agregado: ' + item.nombre });
+    tacharDeCompras(item, usuario);
+    const total = items.reduce((s, i) => s + i.cantidad, 0);
+    return Object.assign(estado(), {
+      mensaje: 'Agregado: ' + item.nombre + (items.length > 1 ? ' (' + total + ' en ' + items.length + ' vencimientos)' : ''),
+    });
   },
 
   /** Edita un lote. Si la cantidad queda en 0, se borra. */
@@ -248,6 +249,24 @@ const ACCIONES = {
   },
 };
 
+/** Suma a un lote igual (mismo producto, vencimiento, lugar y peso) o crea uno nuevo. */
+function agregarLote(item, usuario) {
+  const existente = leer('inventario').find((r) =>
+    claveProducto(r) === claveProducto(item) &&
+    r.vencimiento === item.vencimiento &&
+    r.ubicacion === item.ubicacion &&
+    r.peso === item.peso);
+  const ahora = ahoraIso();
+  if (existente) {
+    existente.cantidad = num(existente.cantidad) + item.cantidad;
+    existente.actualizado = ahora;
+    existente.usuario = usuario;
+    escribir('inventario', existente);
+  } else {
+    insertar('inventario', Object.assign({}, item, { id: nuevoId(), alta: ahora, actualizado: ahora, usuario }));
+  }
+}
+
 // ───────────────────────── Lógica de compras ─────────────────────────
 
 /** Si el total del producto quedó en el umbral o menos, lo agrega a la lista (si no estaba). */
@@ -265,12 +284,44 @@ function revisarCompra(item, usuario) {
   });
 }
 
-/** Al cargar stock de algo que estaba pendiente en la lista, se marca como comprado. */
-function tacharDeCompras(item) {
+/**
+ * Después de cargar stock: si ahora hay más que el umbral, tacha lo pendiente de la lista;
+ * si sigue en el umbral o menos (por ejemplo, cargaste 1), se asegura de que esté en la lista.
+ */
+function tacharDeCompras(item, usuario) {
   const clave = claveProducto(item);
+  const total = leer('inventario')
+    .filter((r) => claveProducto(r) === clave)
+    .reduce((s, r) => s + num(r.cantidad), 0);
+  if (total <= CONFIG.UMBRAL_COMPRA) {
+    revisarCompra(item, usuario);
+    return;
+  }
   leer('compras')
     .filter((c) => !c.comprado && claveProducto(c) === clave)
     .forEach((c) => { c.comprado = ahoraIso(); escribir('compras', c); });
+}
+
+/** Revisa todo el inventario y suma a la lista lo que tenga el umbral o menos. Devuelve cuántos agregó. */
+function sincronizarCompras(usuario) {
+  const totales = new Map();
+  leer('inventario').forEach((r) => {
+    const k = claveProducto(r);
+    const t = totales.get(k) || { item: r, total: 0 };
+    t.total += num(r.cantidad);
+    totales.set(k, t);
+  });
+  const pendientes = new Set(leer('compras').filter((c) => !c.comprado).map(claveProducto));
+  let agregados = 0;
+  totales.forEach((t, k) => {
+    if (t.total > CONFIG.UMBRAL_COMPRA || pendientes.has(k)) return;
+    insertar('compras', {
+      id: nuevoId(), ean: t.item.ean || '', nombre: t.item.nombre, cantidad: 1,
+      agregado: ahoraIso(), comprado: '', origen: 'queda ' + t.total, usuario,
+    });
+    agregados++;
+  });
+  return agregados;
 }
 
 // ───────────────────────── Aviso por mail ─────────────────────────
@@ -316,7 +367,8 @@ function buscarOpenFoodFacts(ean) {
     return {
       ean, nombre: texto(nombre, 80),
       marca: texto(String(p.brands || '').split(',')[0], 40),
-      presentacion: normalizarPeso(p.quantity) || texto(p.quantity || '', 30),
+      // Si no trae el dato de contenido, se intenta sacar del nombre ("Aceite 900 ml").
+      presentacion: normalizarPeso(p.quantity) || normalizarPeso(nombre) || texto(p.quantity || '', 30),
       fuente: 'openfoodfacts',
     };
   } catch (err) {
@@ -346,6 +398,8 @@ function estado() {
     inventario: leer('inventario').map(limpiar),
     compras: leer('compras').map(limpiar),
     umbral: CONFIG.UMBRAL_COMPRA,
+    // La app usa este número para saber qué funciones tiene el script publicado.
+    version: 2,
   };
 }
 

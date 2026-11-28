@@ -93,18 +93,6 @@
         <input name="marca" maxlength="40" autocomplete="off">
       </label>
       <div class="dos">
-        <label>Cantidad
-          <div class="contador">
-            <button type="button" data-paso="-1">−</button>
-            <input name="cantidad" type="number" min="0" step="1" value="1" required>
-            <button type="button" data-paso="1">+</button>
-          </div>
-        </label>
-        <label>Vence
-          <input name="vencimiento" type="date">
-        </label>
-      </div>
-      <div class="dos">
         <label>Peso o contenido (c/u)
           <div class="peso">
             <input name="pesoValor" type="text" inputmode="decimal" placeholder="Ej: 500" autocomplete="off">
@@ -120,6 +108,9 @@
           <select name="ubicacion"></select>
         </label>
       </div>
+      <div class="lotes-cab"><span>Cantidad</span><span>Vence</span></div>
+      <div id="lotes-form"></div>
+      <button type="button" id="btn-otro-vto" class="boton texto otro-vto">+ Otro vencimiento</button>
       <div class="botones">
         <button type="button" id="btn-eliminar" class="boton peligro" hidden>Eliminar</button>
         <span class="espacio"></span>

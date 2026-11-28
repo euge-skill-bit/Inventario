@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -83,6 +83,7 @@ function aplicarEstado(j) {
   app.inventario = j.inventario || [];
   app.compras = j.compras || [];
   app.umbral = j.umbral ?? 1;
+  app.versionApi = j.version || 1;
   app.ultimaCarga = Date.now();
   guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, umbral: app.umbral });
   render();
@@ -90,7 +91,10 @@ function aplicarEstado(j) {
 
 async function refrescar() {
   if (!config.url) return;
-  try { await api('estado'); } catch (e) { toast(e.message, true); }
+  try {
+    const j = await api('estado');
+    if (j.mensaje) toast(j.mensaje);
+  } catch (e) { toast(e.message, true); }
 }
 
 function ocupado(d) {
@@ -249,6 +253,7 @@ function renderAlmacen() {
           const p = pesoTotal(g.lotes);
           return p ? ' · ' + esc(p) : '';
         })()}</span>
+        <button class="mas" data-cargar="${esc(g.lotes[0].id)}" aria-label="Cargar más de este producto">+</button>
       </div>
       ${g.visibles.map((l) => {
         const v = etiquetaVencimiento(l.vencimiento);
@@ -313,35 +318,84 @@ function abrirItem(datos = {}, titulo) {
   const editando = Boolean(datos.id);
   $('#dlg-item-titulo').textContent = titulo || (editando ? 'Editar producto' : 'Agregar producto');
   f.ubicacion.innerHTML = UBICACIONES.map((u) => `<option>${esc(u)}</option>`).join('');
-  for (const campo of ['id', 'ean', 'nombre', 'marca', 'vencimiento', 'ubicacion']) {
+  for (const campo of ['id', 'ean', 'nombre', 'marca', 'ubicacion']) {
     if (datos[campo] !== undefined && datos[campo] !== '') f[campo].value = datos[campo];
   }
-  f.cantidad.value = datos.cantidad ?? 1;
   const peso = leerPeso(datos.peso);
   if (peso) {
     f.pesoValor.value = numeroLindo(peso.valor);
     f.pesoUnidad.value = peso.unidad;
   }
+  $('#lotes-form').innerHTML = '';
+  agregarFilaLote(datos.cantidad ?? 1, datos.vencimiento || '');
+  // Al editar se cambia un solo lote; al cargar se pueden sumar varias fechas.
+  $('#btn-otro-vto').hidden = editando;
   $('#btn-eliminar').hidden = !editando;
   $('#dlg-item').showModal();
   if (!f.nombre.value) f.nombre.focus();
 }
 
+/** Agrega una fila "cantidad + vencimiento" al formulario. */
+function agregarFilaLote(cantidad = 1, vencimiento = '') {
+  const fila = document.createElement('div');
+  fila.className = 'lote-fila';
+  fila.innerHTML = `
+    <div class="contador">
+      <button type="button" data-paso="-1" aria-label="Restar">−</button>
+      <input name="cantidad" type="number" min="0" step="1" required aria-label="Cantidad">
+      <button type="button" data-paso="1" aria-label="Sumar">+</button>
+    </div>
+    <input name="vencimiento" type="date" aria-label="Vencimiento">
+    <button type="button" class="quitar" data-quitar aria-label="Quitar esta fecha">✕</button>`;
+  $('input[name=cantidad]', fila).value = cantidad;
+  $('input[name=vencimiento]', fila).value = vencimiento;
+  $('#lotes-form').appendChild(fila);
+  actualizarBotonesQuitar();
+  return fila;
+}
+
+function actualizarBotonesQuitar() {
+  const filas = $$('#lotes-form .lote-fila');
+  filas.forEach((f) => { $('[data-quitar]', f).disabled = filas.length < 2; });
+}
+
 async function guardarItem(ev) {
   ev.preventDefault();
   const f = ev.target;
-  const datos = Object.fromEntries(new FormData(f));
-  datos.cantidad = Number(datos.cantidad);
+  const fd = new FormData(f);
+  const cantidades = fd.getAll('cantidad').map(Number);
+  const vencimientos = fd.getAll('vencimiento');
+  const datos = Object.fromEntries(fd);
   const editando = Boolean(datos.id);
-  if (!editando && datos.cantidad < 1) return toast('La cantidad tiene que ser al menos 1', true);
   const valor = String(datos.pesoValor || '').trim();
   datos.peso = valor ? `${valor} ${datos.pesoUnidad}` : '';
   if (valor && !leerPeso(datos.peso)) return toast('El peso tiene que ser un número, por ejemplo 500 o 1,5', true);
   delete datos.pesoValor;
   delete datos.pesoUnidad;
+
+  let lotes = cantidades.map((c, i) => ({ cantidad: c, vencimiento: vencimientos[i] || '' }));
+  if (editando) {
+    Object.assign(datos, lotes[0]);
+  } else {
+    lotes = lotes.filter((l) => l.cantidad > 0);
+    if (!lotes.length) return toast('La cantidad tiene que ser al menos 1', true);
+    datos.lotes = lotes;
+    Object.assign(datos, lotes[0]);
+  }
+
   const boton = $('button[type=submit]', f);
   boton.disabled = true;
-  const ok = await hacer(editando ? 'actualizar' : 'agregar', datos, editando ? 'Guardado' : null);
+  let ok;
+  if (!editando && lotes.length > 1 && app.versionApi < 2) {
+    // El script publicado todavía es el viejo: se carga cada fecha por separado.
+    ok = true;
+    for (const l of lotes) {
+      ok = await hacer('agregar', { ...datos, ...l, lotes: undefined });
+      if (!ok) break;
+    }
+  } else {
+    ok = await hacer(editando ? 'actualizar' : 'agregar', datos, editando ? 'Guardado' : null);
+  }
   boton.disabled = false;
   if (ok) $('#dlg-item').close();
 }
@@ -373,7 +427,8 @@ async function escanear() {
   let producto = null;
   try { producto = (await api('buscar', { ean })).producto; } catch (e) { toast(e.message, true); }
   abrirItem(
-    { ean, nombre: producto?.nombre || '', marca: producto?.marca || '', peso: producto?.presentacion || '' },
+    // Si el producto no trae el contenido aparte, se busca en el nombre ("Aceite 900 ml").
+    { ean, nombre: producto?.nombre || '', marca: producto?.marca || '', peso: producto?.presentacion || producto?.nombre || '' },
     producto ? 'Producto encontrado' : 'Producto nuevo: escribí el nombre'
   );
 }
@@ -463,6 +518,12 @@ function conectarEventos() {
       hacer('sumar', { id, delta }).then((ok) => { if (!ok) refrescar(); });
       return;
     }
+    const cargar = e.target.closest('[data-cargar]');
+    if (cargar) {
+      const l = app.inventario.find((x) => x.id === cargar.dataset.cargar);
+      if (l) abrirItem({ ean: l.ean, nombre: l.nombre, marca: l.marca, peso: l.peso, ubicacion: l.ubicacion }, 'Cargar más');
+      return;
+    }
     const editar = e.target.closest('[data-editar]');
     if (editar) {
       const lote = app.inventario.find((l) => l.id === editar.dataset.editar);
@@ -475,9 +536,23 @@ function conectarEventos() {
 
   const f = $('#form-item');
   f.addEventListener('submit', guardarItem);
-  $$('[data-paso]', f).forEach((b) => b.addEventListener('click', () => {
-    f.cantidad.value = Math.max(0, Number(f.cantidad.value || 0) + Number(b.dataset.paso));
-  }));
+  f.addEventListener('click', (e) => {
+    const paso = e.target.closest('[data-paso]');
+    if (paso) {
+      const input = $('input[name=cantidad]', paso.closest('.contador'));
+      input.value = Math.max(0, Number(input.value || 0) + Number(paso.dataset.paso));
+      return;
+    }
+    const quitar = e.target.closest('[data-quitar]');
+    if (quitar) {
+      quitar.closest('.lote-fila').remove();
+      actualizarBotonesQuitar();
+    }
+  });
+  $('#btn-otro-vto').addEventListener('click', () => {
+    const fila = agregarFilaLote(1, '');
+    $('input[name=vencimiento]', fila).focus();
+  });
   $('#btn-eliminar').addEventListener('click', async () => {
     if (!confirm('¿Eliminar este producto del inventario? (no se agrega a la lista de compras)')) return;
     if (await hacer('eliminar', { id: f.id.value }, 'Eliminado')) $('#dlg-item').close();

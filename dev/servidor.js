@@ -26,6 +26,8 @@ const OFF_FALSO = {
   '7790070410122': { product_name: 'Yerba mate', brands: 'Marca Ejemplo', quantity: '1 kg' },
   '7790580123456': { product_name: 'Leche entera', brands: 'Láctea Ejemplo', quantity: '1 l' },
   '7791234567890': { product_name: 'Arroz largo fino', brands: 'Granos Ejemplo', quantity: '500 g' },
+  // Sin dato de contenido: el peso sale del nombre.
+  '7790001112223': { product_name: 'Aceite de girasol 900 ml', brands: 'Aceitera Ejemplo' },
 };
 
 // ───────────── Planilla simulada ─────────────
