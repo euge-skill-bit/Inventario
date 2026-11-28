@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Almacén</title>
+  <meta name="theme-color" content="#2f6f4e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="barra">
+    <h1 id="titulo">Almacén</h1>
+    <span id="estado-red" class="estado-red" hidden>Sin conexión</span>
+    <button id="btn-refrescar" class="icono" aria-label="Actualizar">⟳</button>
+  </header>
+
+  <main>
+    <!-- ALMACÉN -->
+    <section id="vista-almacen" class="vista">
+      <div class="filtros">
+        <input id="buscar" type="search" placeholder="Buscar producto…" autocomplete="off">
+        <div class="chips" id="chips"></div>
+      </div>
+      <div id="lista-almacen"></div>
+      <div class="fabs">
+        <button id="btn-agregar" class="fab secundario" aria-label="Agregar a mano">＋</button>
+        <button id="btn-escanear" class="fab" aria-label="Escanear código">▥ Escanear</button>
+      </div>
+    </section>
+
+    <!-- COMPRAS -->
+    <section id="vista-compras" class="vista" hidden>
+      <form id="form-compra" class="fila-form">
+        <input name="nombre" placeholder="Agregar a la lista…" autocomplete="off" required>
+        <button class="boton">Agregar</button>
+      </form>
+      <div id="lista-compras"></div>
+      <div class="acciones-compras">
+        <button id="btn-compartir" class="boton secundario">Compartir lista</button>
+        <button id="btn-limpiar" class="boton secundario">Borrar comprados</button>
+      </div>
+    </section>
+
+    <!-- AJUSTES -->
+    <section id="vista-ajustes" class="vista" hidden>
+      <form id="form-ajustes" class="tarjeta formulario">
+        <h2>Conexión</h2>
+        <label>Tu nombre
+          <input name="nombre" placeholder="Ej: Mamá" maxlength="40" required>
+        </label>
+        <label>Dirección de la API (Apps Script)
+          <input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" required>
+        </label>
+        <label>Clave familiar
+          <input name="clave" required autocomplete="off">
+        </label>
+        <button class="boton">Guardar y probar</button>
+      </form>
+      <div class="tarjeta">
+        <h2>Sumar a la familia</h2>
+        <p class="ayuda">Mandá este link a cada persona. Al abrirlo, la app queda conectada (solo tiene que poner su nombre). No lo publiques: con el link se puede editar el inventario.</p>
+        <button id="btn-link-familia" class="boton secundario">Compartir link de conexión</button>
+      </div>
+      <p class="ayuda centro">Inventario del Almacén · v<span id="version"></span></p>
+    </section>
+  </main>
+
+  <nav class="pestanas">
+    <button data-vista="almacen" class="activa"><span>🏠</span>Almacén</button>
+    <button data-vista="compras"><span>🛒</span>Compras <b id="badge-compras" hidden></b></button>
+    <button data-vista="ajustes"><span>⚙️</span>Ajustes</button>
+  </nav>
+
+  <!-- Formulario de producto -->
+  <dialog id="dlg-item">
+    <form id="form-item" method="dialog" class="formulario">
+      <h2 id="dlg-item-titulo">Agregar producto</h2>
+      <input type="hidden" name="id">
+      <label>Código de barras
+        <input name="ean" inputmode="numeric" placeholder="Opcional" autocomplete="off">
+      </label>
+      <label>Nombre
+        <input name="nombre" required maxlength="80" autocomplete="off">
+      </label>
+      <label>Marca
+        <input name="marca" maxlength="40" autocomplete="off">
+      </label>
+      <div class="dos">
+        <label>Cantidad
+          <div class="contador">
+            <button type="button" data-paso="-1">−</button>
+            <input name="cantidad" type="number" min="0" step="1" value="1" required>
+            <button type="button" data-paso="1">+</button>
+          </div>
+        </label>
+        <label>Vence
+          <input name="vencimiento" type="date">
+        </label>
+      </div>
+      <label>Lugar
+        <select name="ubicacion"></select>
+      </label>
+      <div class="botones">
+        <button type="button" id="btn-eliminar" class="boton peligro" hidden>Eliminar</button>
+        <span class="espacio"></span>
+        <button type="button" value="cancelar" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Resultado de escaneo -->
+  <dialog id="dlg-escaneo">
+    <div class="formulario">
+      <h2 id="esc-nombre"></h2>
+      <p id="esc-detalle" class="ayuda"></p>
+      <div class="botones columna">
+        <button id="esc-usar" class="boton">Usé uno (−1)</button>
+        <button id="esc-agregar" class="boton secundario">Cargar stock</button>
+        <button class="boton texto" data-cerrar>Cancelar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Cámara -->
+  <div id="camara" class="camara" hidden>
+    <video id="video" playsinline muted></video>
+    <div id="lector-respaldo"></div>
+    <div class="mira"></div>
+    <div class="camara-pie">
+      <p id="camara-msg">Apuntá al código de barras</p>
+      <div class="botones">
+        <button id="cam-manual" class="boton secundario">Escribir código</button>
+        <button id="cam-cerrar" class="boton">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="scanner.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

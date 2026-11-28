@@ -1,0 +1,100 @@
+# Inventario del Almacén
+
+App para el celular (Android) que lleva el inventario de la casa: productos, cantidades,
+vencimientos y lista de compras automática. Los datos quedan en una planilla de Google Sheets
+compartida por la familia. Todo gratis.
+
+```
+apps-script/   → el "servidor": código que va pegado a la planilla (Code.gs)
+web/           → la app que se instala en el celular
+dev/           → servidor de prueba local (simula la planilla, no hace falta Google)
+```
+
+## Qué hace
+
+- **Agregar** productos escaneando el código de barras (busca el nombre en Open Food Facts) o a mano.
+- **Lotes con vencimiento**: el mismo producto puede tener varias filas con fechas distintas.
+- **Colores**: rojo = vencido o vence hoy, amarillo = vence en 7 días o menos.
+- **Usé uno**: escaneás algo que ya está y descuenta 1 del lote que vence primero.
+- **Lista de compras automática**: cuando de un producto queda **1** (sumando todos sus lotes), pasa a la lista.
+  Cuando cargás stock de algo que estaba en la lista, se tacha solo.
+- **Compartir lista** por WhatsApp, Keep, etc.
+- **Varias personas**: cada una pone su nombre y se registra quién hizo cada cambio.
+- **Aviso por mail** todos los lunes con lo que vence en los próximos 7 días.
+
+## Instalación (una sola vez, ~15 minutos)
+
+### 1. Crear la planilla y el script
+
+1. Entrá a [sheets.new](https://sheets.new) y creá una planilla. Ponele de nombre, por ejemplo, *Almacén*.
+2. Menú **Extensiones → Apps Script**.
+3. Borrá lo que hay en `Código.gs` y pegá todo el contenido de [apps-script/Code.gs](apps-script/Code.gs). Guardá (💾).
+4. Arriba, en el selector de funciones, elegí **`setup`** y tocá **Ejecutar**.
+   - Google va a pedir permisos: *Revisar permisos* → tu cuenta → *Configuración avanzada* →
+     *Ir a (proyecto) (no seguro)* → *Permitir*. Dice "no seguro" porque el script es tuyo y no está verificado por Google.
+5. Abajo, en el **registro de ejecución**, aparece la **clave familiar**. Anotala.
+
+### 2. Publicar la API
+
+1. En Apps Script: **Implementar → Nueva implementación**.
+2. Tipo (⚙️): **Aplicación web**.
+3. *Ejecutar como*: **Yo**. *Quién tiene acceso*: **Cualquier usuario**.
+4. **Implementar** y copiá la **URL de la aplicación web** (termina en `/exec`).
+
+> "Cualquier usuario" es necesario para que la app pueda conectarse sin pedir login a cada uno.
+> Lo que protege los datos es la clave familiar: no compartas la URL junto con la clave en público.
+
+### 3. Subir la app a internet (GitHub Pages, gratis)
+
+La cámara del celular solo funciona en páginas con `https`, por eso hay que publicarla.
+Este proyecto está en <https://github.com/euge-skill-bit/Inventario> y la app se publica sola en
+**<https://euge-skill-bit.github.io/Inventario/>** cada vez que se sube un cambio en `web/`
+(lo hace el flujo [.github/workflows/pages.yml](.github/workflows/pages.yml)).
+
+Para subir cambios desde esta carpeta:
+
+```bash
+git add -A && git commit -m "Descripción del cambio" && git push
+```
+
+(Alternativa sin GitHub: [Netlify Drop](https://app.netlify.com/drop), arrastrando la carpeta `web/`.)
+
+### 4. Instalar en el celular
+
+1. Abrí la dirección de la app en **Chrome** del celular.
+2. Andá a **Ajustes**, completá tu nombre, la URL `/exec` y la clave familiar → **Guardar y probar**.
+3. Menú de Chrome (⋮) → **Agregar a pantalla principal / Instalar app**.
+4. En **Ajustes → Compartir link de conexión**, mandale el link a cada persona de la familia.
+   Al abrirlo solo tienen que poner su nombre.
+
+## Cambiar algo más adelante
+
+- **Código del script**: después de editar `Code.gs`, hay que ir a **Implementar → Administrar implementaciones →
+  ✏️ Editar → Versión: Nueva versión → Implementar**. Así la URL sigue siendo la misma. (Si hacés "Nueva implementación", cambia la URL.)
+- **Umbral de compras o días de aviso**: al principio de `Code.gs`, en `CONFIG`.
+- **Quién recibe el mail de vencimientos**: en Apps Script, *Configuración del proyecto (⚙️) → Propiedades del script → `EMAILS`*
+  (varias direcciones separadas por coma).
+- **App web**: subí los archivos nuevos a GitHub y aumentá el número de `CACHE` en `web/sw.js` para que los celulares la actualicen.
+
+## Límites de la cuenta gratuita de Google
+
+Apps Script es gratis con cualquier Gmail. Tiene cuotas diarias (por ejemplo, 20.000 consultas a internet
+y 100 destinatarios de mail por día) que para un uso familiar no se alcanzan. Si se superaran, el script
+deja de responder hasta el día siguiente; nunca cobra.
+
+## Probar en la computadora (sin Google)
+
+Con [Node.js](https://nodejs.org) instalado:
+
+```bash
+node dev/servidor.js
+```
+
+Abrí <http://localhost:8080>, y en Ajustes poné URL `http://localhost:8080/api` y clave `prueba`.
+Usa el mismo `Code.gs` con una planilla simulada guardada en `dev/datos-prueba.json`.
+Los códigos `7790070410122`, `7790580123456` y `7791234567890` simulan productos encontrados.
+
+## Próximas etapas
+
+- Catálogo SEPA (productos de supermercados argentinos) para encontrar más códigos.
+- Modo sin conexión: guardar cambios en el celular y sincronizarlos al volver internet.

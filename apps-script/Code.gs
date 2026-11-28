@@ -1,0 +1,445 @@
+/**
+ * Inventario del Almacén — API en Google Apps Script.
+ *
+ * Este script va "pegado" a una planilla de Google Sheets
+ * (Extensiones → Apps Script). La planilla es la base de datos y
+ * la app web le habla a este script por HTTPS.
+ *
+ * Primera vez: ejecutar la función `setup` desde el editor.
+ */
+
+const CONFIG = {
+  // Cuando el total de un producto baja a este número (o menos), pasa a la lista de compras.
+  UMBRAL_COMPRA: 1,
+  // El aviso por mail incluye lo que vence dentro de estos días.
+  DIAS_AVISO: 7,
+};
+
+const HOJAS = {
+  inventario: {
+    nombre: 'Inventario',
+    cols: ['id', 'ean', 'nombre', 'marca', 'cantidad', 'vencimiento', 'ubicacion', 'alta', 'actualizado', 'usuario'],
+    texto: ['id', 'ean', 'vencimiento'],
+  },
+  catalogo: {
+    nombre: 'Catalogo',
+    cols: ['ean', 'nombre', 'marca', 'presentacion', 'fuente', 'actualizado'],
+    texto: ['ean'],
+  },
+  compras: {
+    nombre: 'Compras',
+    cols: ['id', 'ean', 'nombre', 'cantidad', 'agregado', 'comprado', 'origen', 'usuario'],
+    texto: ['id', 'ean'],
+  },
+};
+
+const ZONA = 'America/Argentina/Buenos_Aires';
+
+// ───────────────────────── Instalación ─────────────────────────
+
+/**
+ * Devuelve la planilla de datos. Si el script está pegado a una planilla
+ * (Extensiones → Apps Script) usa esa; si no, la que guardó `setup` en PLANILLA_ID.
+ */
+function planilla() {
+  const activa = SpreadsheetApp.getActive();
+  if (activa) return activa;
+  const id = PropertiesService.getScriptProperties().getProperty('PLANILLA_ID');
+  if (!id) throw new Error('No hay planilla configurada. Ejecutá setup desde el editor.');
+  return SpreadsheetApp.openById(id);
+}
+
+/** Crea las hojas, genera la clave familiar y programa el aviso semanal. */
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  if (!SpreadsheetApp.getActive() && !props.getProperty('PLANILLA_ID')) {
+    // Script suelto (no pegado a una planilla): se crea una nueva.
+    const nueva = SpreadsheetApp.create('Almacén');
+    props.setProperty('PLANILLA_ID', nueva.getId());
+    Logger.log('Se creó la planilla "Almacén": ' + nueva.getUrl());
+  }
+  const ss = planilla();
+  Object.keys(HOJAS).forEach((k) => {
+    const h = HOJAS[k];
+    const sh = ss.getSheetByName(h.nombre) || ss.insertSheet(h.nombre);
+    sh.getRange(1, 1, 1, h.cols.length).setValues([h.cols]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    // Columnas de texto: evita que Sheets convierta códigos (pierden ceros) o fechas.
+    h.texto.forEach((c) => {
+      const col = h.cols.indexOf(c) + 1;
+      sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@');
+    });
+  });
+  const hoja1 = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
+  if (hoja1 && hoja1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(hoja1);
+
+  if (!props.getProperty('CLAVE')) {
+    props.setProperty('CLAVE', Utilities.getUuid().replace(/-/g, '').slice(0, 10));
+  }
+  if (!props.getProperty('EMAILS')) {
+    props.setProperty('EMAILS', Session.getEffectiveUser().getEmail());
+  }
+
+  ScriptApp.getProjectTriggers()
+    .filter((t) => t.getHandlerFunction() === 'avisarVencimientos')
+    .forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('avisarVencimientos')
+    .timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(9).create();
+
+  Logger.log('Listo. Clave familiar: ' + props.getProperty('CLAVE'));
+  Logger.log('Avisos de vencimiento a: ' + props.getProperty('EMAILS'));
+}
+
+// ───────────────────────── Entrada HTTP ─────────────────────────
+
+function doGet() {
+  return ContentService.createTextOutput('API del Inventario del Almacén funcionando.');
+}
+
+function doPost(e) {
+  let pedido;
+  try {
+    pedido = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return responder({ ok: false, error: 'Pedido inválido' });
+  }
+  const clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
+  if (!clave || pedido.clave !== clave) {
+    return responder({ ok: false, error: 'Clave familiar incorrecta' });
+  }
+  const accion = ACCIONES[pedido.accion];
+  if (!accion) return responder({ ok: false, error: 'Acción desconocida: ' + pedido.accion });
+
+  const lock = LockService.getScriptLock();
+  try {
+    if (pedido.accion !== 'estado') lock.waitLock(20000);
+    const res = accion(pedido.datos || {}, String(pedido.usuario || '').slice(0, 40));
+    return responder(Object.assign({ ok: true }, res));
+  } catch (err) {
+    return responder({ ok: false, error: String((err && err.message) || err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function responder(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ───────────────────────── Acciones ─────────────────────────
+
+const ACCIONES = {
+  estado: () => estado(),
+
+  /** Busca un código de barras: primero en el catálogo propio, después en Open Food Facts. */
+  buscar: (d) => {
+    const ean = limpiarEan(d.ean);
+    if (!ean) throw new Error('Código de barras inválido');
+    let producto = leer('catalogo').find((p) => p.ean === ean) || null;
+    if (!producto) {
+      producto = buscarOpenFoodFacts(ean);
+      if (producto) guardarEnCatalogo(producto, true);
+    }
+    if (producto) delete producto._fila;
+    return { producto };
+  },
+
+  /** Agrega stock. Si ya existe un lote igual (mismo producto, vencimiento y lugar) suma la cantidad. */
+  agregar: (d, usuario) => {
+    const item = validarItem(d);
+    const inv = leer('inventario');
+    const existente = inv.find((r) =>
+      claveProducto(r) === claveProducto(item) &&
+      r.vencimiento === item.vencimiento &&
+      r.ubicacion === item.ubicacion);
+    const ahora = ahoraIso();
+    if (existente) {
+      existente.cantidad = num(existente.cantidad) + item.cantidad;
+      existente.actualizado = ahora;
+      existente.usuario = usuario;
+      escribir('inventario', existente);
+    } else {
+      insertar('inventario', Object.assign(item, { id: nuevoId(), alta: ahora, actualizado: ahora, usuario }));
+    }
+    if (item.ean) guardarEnCatalogo({ ean: item.ean, nombre: item.nombre, marca: item.marca, fuente: 'manual' }, false);
+    tacharDeCompras(item);
+    return Object.assign(estado(), { mensaje: 'Agregado: ' + item.nombre });
+  },
+
+  /** Edita un lote. Si la cantidad queda en 0, se borra. */
+  actualizar: (d, usuario) => {
+    const fila = buscarPorId('inventario', d.id);
+    const antes = num(fila.cantidad);
+    const nuevo = validarItem(Object.assign({}, fila, d), true);
+    Object.assign(fila, nuevo, { actualizado: ahoraIso(), usuario });
+    if (fila.cantidad <= 0) borrarFila('inventario', fila);
+    else escribir('inventario', fila);
+    if (fila.cantidad < antes) revisarCompra(fila, usuario);
+    return estado();
+  },
+
+  /** Suma o resta (delta) a un lote. */
+  sumar: (d, usuario) => {
+    const fila = buscarPorId('inventario', d.id);
+    const delta = Math.round(num(d.delta));
+    if (!delta) throw new Error('Cantidad inválida');
+    fila.cantidad = num(fila.cantidad) + delta;
+    fila.actualizado = ahoraIso();
+    fila.usuario = usuario;
+    if (fila.cantidad <= 0) borrarFila('inventario', fila);
+    else escribir('inventario', fila);
+    if (delta < 0) revisarCompra(fila, usuario);
+    return estado();
+  },
+
+  /** Descuenta 1 del lote que vence primero de ese código de barras. */
+  consumir: (d, usuario) => {
+    const ean = limpiarEan(d.ean);
+    const lotes = leer('inventario')
+      .filter((r) => r.ean === ean && num(r.cantidad) > 0)
+      .sort((a, b) => (a.vencimiento || '9999') < (b.vencimiento || '9999') ? -1 : 1);
+    if (!lotes.length) throw new Error('No hay stock de ese producto');
+    const lote = lotes[0];
+    lote.cantidad = num(lote.cantidad) - 1;
+    lote.actualizado = ahoraIso();
+    lote.usuario = usuario;
+    if (lote.cantidad <= 0) borrarFila('inventario', lote);
+    else escribir('inventario', lote);
+    revisarCompra(lote, usuario);
+    return Object.assign(estado(), { mensaje: 'Usaste 1: ' + lote.nombre });
+  },
+
+  /** Borra un lote (para corregir errores; no lo agrega a compras). */
+  eliminar: (d) => {
+    borrarFila('inventario', buscarPorId('inventario', d.id));
+    return estado();
+  },
+
+  compraAgregar: (d, usuario) => {
+    const nombre = texto(d.nombre, 80);
+    if (!nombre) throw new Error('Falta el nombre');
+    insertar('compras', {
+      id: nuevoId(), ean: limpiarEan(d.ean) || '', nombre,
+      cantidad: Math.max(1, Math.round(num(d.cantidad) || 1)),
+      agregado: ahoraIso(), comprado: '', origen: 'manual', usuario,
+    });
+    return estado();
+  },
+
+  compraMarcar: (d) => {
+    const fila = buscarPorId('compras', d.id);
+    fila.comprado = d.comprado ? ahoraIso() : '';
+    escribir('compras', fila);
+    return estado();
+  },
+
+  compraEliminar: (d) => {
+    borrarFila('compras', buscarPorId('compras', d.id));
+    return estado();
+  },
+
+  comprasLimpiar: () => {
+    leer('compras').filter((c) => c.comprado).reverse().forEach((c) => borrarFila('compras', c));
+    return estado();
+  },
+};
+
+// ───────────────────────── Lógica de compras ─────────────────────────
+
+/** Si el total del producto quedó en el umbral o menos, lo agrega a la lista (si no estaba). */
+function revisarCompra(item, usuario) {
+  const clave = claveProducto(item);
+  const total = leer('inventario')
+    .filter((r) => claveProducto(r) === clave)
+    .reduce((s, r) => s + num(r.cantidad), 0);
+  if (total > CONFIG.UMBRAL_COMPRA) return;
+  const yaEsta = leer('compras').some((c) => !c.comprado && claveProducto(c) === clave);
+  if (yaEsta) return;
+  insertar('compras', {
+    id: nuevoId(), ean: item.ean || '', nombre: item.nombre, cantidad: 1,
+    agregado: ahoraIso(), comprado: '', origen: total > 0 ? 'queda ' + total : 'se terminó', usuario,
+  });
+}
+
+/** Al cargar stock de algo que estaba pendiente en la lista, se marca como comprado. */
+function tacharDeCompras(item) {
+  const clave = claveProducto(item);
+  leer('compras')
+    .filter((c) => !c.comprado && claveProducto(c) === clave)
+    .forEach((c) => { c.comprado = ahoraIso(); escribir('compras', c); });
+}
+
+// ───────────────────────── Aviso por mail ─────────────────────────
+
+/** Se ejecuta solo cada lunes (lo programa `setup`). También se puede correr a mano. */
+function avisarVencimientos() {
+  const hoy = fecha(new Date());
+  const limite = fecha(new Date(Date.now() + CONFIG.DIAS_AVISO * 864e5));
+  const items = leer('inventario')
+    .filter((r) => r.vencimiento && r.vencimiento <= limite)
+    .sort((a, b) => (a.vencimiento < b.vencimiento ? -1 : 1));
+  if (!items.length) return;
+  const filas = items.map((r) => {
+    const vencido = r.vencimiento < hoy;
+    return '<tr><td>' + esc(r.nombre) + (r.marca ? ' <small>(' + esc(r.marca) + ')</small>' : '') +
+      '</td><td>' + num(r.cantidad) + '</td><td style="color:' + (vencido ? '#b00020' : '#9a6700') + '">' +
+      r.vencimiento.split('-').reverse().join('/') + (vencido ? ' (vencido)' : '') +
+      '</td><td>' + esc(r.ubicacion || '') + '</td></tr>';
+  }).join('');
+  const destinatarios = PropertiesService.getScriptProperties().getProperty('EMAILS');
+  if (!destinatarios) return;
+  MailApp.sendEmail({
+    to: destinatarios,
+    subject: 'Almacén: ' + items.length + ' producto(s) por vencer',
+    htmlBody: '<p>Esto vence en los próximos ' + CONFIG.DIAS_AVISO + ' días:</p>' +
+      '<table cellpadding="6" border="1" style="border-collapse:collapse">' +
+      '<tr><th>Producto</th><th>Cant.</th><th>Vence</th><th>Lugar</th></tr>' + filas + '</table>',
+  });
+}
+
+// ───────────────────────── Open Food Facts ─────────────────────────
+
+function buscarOpenFoodFacts(ean) {
+  try {
+    const url = 'https://world.openfoodfacts.org/api/v2/product/' + ean +
+      '.json?fields=product_name,product_name_es,brands,quantity';
+    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'InventarioAlmacen/1.0' } });
+    if (r.getResponseCode() !== 200) return null;
+    const d = JSON.parse(r.getContentText());
+    const p = d && d.status === 1 && d.product;
+    const nombre = p && (p.product_name_es || p.product_name);
+    if (!nombre) return null;
+    return {
+      ean, nombre: texto(nombre, 80),
+      marca: texto(String(p.brands || '').split(',')[0], 40),
+      presentacion: texto(p.quantity || '', 30),
+      fuente: 'openfoodfacts',
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+/** Guarda un producto en el catálogo. Con `soloSiFalta` no pisa uno existente. */
+function guardarEnCatalogo(p, soloSiFalta) {
+  const existente = leer('catalogo').find((c) => c.ean === p.ean);
+  if (existente) {
+    if (soloSiFalta) return;
+    if (existente.nombre === p.nombre && existente.marca === (p.marca || '')) return;
+    Object.assign(existente, { nombre: p.nombre, marca: p.marca || '', fuente: p.fuente, actualizado: ahoraIso() });
+    escribir('catalogo', existente);
+  } else {
+    insertar('catalogo', Object.assign({ presentacion: '' }, p, { actualizado: ahoraIso() }));
+  }
+}
+
+// ───────────────────────── Acceso a la planilla ─────────────────────────
+
+function estado() {
+  const limpiar = (r) => { delete r._fila; return r; };
+  return {
+    inventario: leer('inventario').map(limpiar),
+    compras: leer('compras').map(limpiar),
+    umbral: CONFIG.UMBRAL_COMPRA,
+  };
+}
+
+function hoja(k) {
+  const sh = planilla().getSheetByName(HOJAS[k].nombre);
+  if (!sh) throw new Error('Falta la hoja ' + HOJAS[k].nombre + '. ¿Ejecutaste setup?');
+  return sh;
+}
+
+function leer(k) {
+  const h = HOJAS[k];
+  const sh = hoja(k);
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  return sh.getRange(2, 1, n, h.cols.length).getValues()
+    .map((fila, i) => {
+      const o = { _fila: i + 2 };
+      h.cols.forEach((c, j) => { o[c] = normalizar(c, fila[j]); });
+      return o;
+    })
+    .filter((o) => o.nombre !== '' || o.ean !== '');
+}
+
+function normalizar(col, v) {
+  if (v instanceof Date) return col === 'vencimiento' ? fecha(v) : v.toISOString();
+  if (col === 'cantidad') return num(v);
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function aFila(k, o) {
+  return HOJAS[k].cols.map((c) => (o[c] === undefined || o[c] === null ? '' : o[c]));
+}
+
+function insertar(k, o) {
+  const sh = hoja(k);
+  const fila = sh.getLastRow() + 1;
+  sh.getRange(fila, 1, 1, HOJAS[k].cols.length).setValues([aFila(k, o)]);
+}
+
+function escribir(k, o) {
+  hoja(k).getRange(o._fila, 1, 1, HOJAS[k].cols.length).setValues([aFila(k, o)]);
+}
+
+function borrarFila(k, o) {
+  hoja(k).deleteRow(o._fila);
+}
+
+function buscarPorId(k, id) {
+  const fila = leer(k).find((r) => r.id === String(id));
+  if (!fila) throw new Error('No se encontró (puede que otra persona lo haya borrado). Actualizá la lista.');
+  return fila;
+}
+
+// ───────────────────────── Utilidades ─────────────────────────
+
+function validarItem(d, permitirCero) {
+  const item = {
+    ean: limpiarEan(d.ean) || '',
+    nombre: texto(d.nombre, 80),
+    marca: texto(d.marca, 40),
+    cantidad: Math.round(num(d.cantidad)),
+    vencimiento: /^\d{4}-\d{2}-\d{2}$/.test(d.vencimiento || '') ? d.vencimiento : '',
+    ubicacion: texto(d.ubicacion, 30),
+  };
+  if (!item.nombre) throw new Error('Falta el nombre del producto');
+  if (item.cantidad < (permitirCero ? 0 : 1)) throw new Error('La cantidad tiene que ser mayor a 0');
+  return item;
+}
+
+function claveProducto(r) {
+  return r.ean ? 'ean:' + r.ean : 'n:' + String(r.nombre || '').trim().toLowerCase();
+}
+
+function limpiarEan(v) {
+  const s = String(v || '').replace(/\D/g, '');
+  return s.length >= 6 && s.length <= 14 ? s : '';
+}
+
+function texto(v, max) {
+  return String(v === undefined || v === null ? '' : v).trim().slice(0, max);
+}
+
+function num(v) {
+  const n = Number(v);
+  return isFinite(n) ? n : 0;
+}
+
+function nuevoId() {
+  return Utilities.getUuid().slice(0, 8);
+}
+
+function ahoraIso() {
+  return new Date().toISOString();
+}
+
+function fecha(d) {
+  return Utilities.formatDate(d, ZONA, 'yyyy-MM-dd');
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
