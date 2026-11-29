@@ -191,6 +191,21 @@ input:focus, select:focus { outline: 2px solid var(--primario); outline-offset: 
 .otro-vto { width: 100%; border: 1px dashed var(--borde) !important; color: var(--primario) !important; margin-bottom: 4px; }
 .producto-cab .mas { border: 0; background: var(--primario-suave); color: var(--primario); border-radius: 50%; width: 28px; height: 28px; font-size: 1.1rem; line-height: 1; cursor: pointer; flex: none; align-self: center; }
 .ayuda-campo { display: block; font-size: .75rem; margin-top: 2px; }
+
+/* Instructivo en Ajustes */
+.instructivo details { border-top: 1px solid var(--borde); }
+.instructivo details:last-child { border-bottom: 1px solid var(--borde); }
+.instructivo summary {
+  padding: 12px 2px; cursor: pointer; font-weight: 600; list-style: none;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.instructivo summary::-webkit-details-marker { display: none; }
+.instructivo summary::after { content: '›'; color: var(--suave); font-size: 1.3rem; transition: transform .15s; }
+.instructivo details[open] summary::after { transform: rotate(90deg); }
+.instructivo ul { margin: 0 0 12px; padding-left: 20px; color: var(--suave); font-size: .92rem; }
+.instructivo li { margin-bottom: 6px; }
+.instructivo li b { color: var(--texto); }
+.instructivo .etiqueta { font-size: .78rem; }
 .peso { display: flex; gap: 4px; margin-top: 4px; }
 .peso input { flex: 1; min-width: 0; margin-top: 0 !important; }
 .peso select { width: 64px; flex: none; padding: 12px 4px; margin-top: 0 !important; }
