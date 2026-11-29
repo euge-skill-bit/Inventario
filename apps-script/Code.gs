@@ -187,6 +187,13 @@ const ACCIONES = {
   /** Edita un lote. Si la cantidad queda en 0, se borra. */
   actualizar: (d, usuario) => {
     const fila = buscarPorId('inventario', d.id);
+    // Protección: si cambian a la vez el nombre y el código de barras, no es una corrección
+    // sino otro producto (versiones viejas de la app podían pisar así un producto existente).
+    const cambiaNombre = d.nombre !== undefined && claveCompra({ nombre: d.nombre }) !== claveCompra(fila);
+    const cambiaEan = d.ean !== undefined && (limpiarEan(d.ean) || '') !== (fila.ean || '');
+    if (cambiaNombre && cambiaEan) {
+      throw new Error('Para no pisar "' + fila.nombre + '", no se guardó. Actualizá la app (cerrala y abrila) y cargalo como producto nuevo.');
+    }
     const antes = num(fila.cantidad);
     const nuevo = validarItem(Object.assign({}, fila, d), true);
     Object.assign(fila, nuevo, { actualizado: ahoraIso(), usuario });

@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.4.2';
+const VERSION = '0.4.3';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -23,6 +23,8 @@ const app = {
 };
 
 let config = leerLS(LS_CONFIG, {});
+/** Id del lote abierto en el formulario para editar ('' cuando es una carga nueva). */
+let itemEditando = '';
 
 // ───────────────────────── Almacenamiento local ─────────────────────────
 
@@ -605,11 +607,16 @@ function abrirItem(datos = {}, titulo) {
   const f = $('#form-item');
   f.reset();
   const editando = Boolean(datos.id);
+  // Qué lote se está editando ('' = carga nueva). Se guarda aparte y se pisa SIEMPRE:
+  // un campo oculto no se limpia con reset(), y quedaba el de la edición anterior.
+  itemEditando = editando ? String(datos.id) : '';
+  f.id.value = itemEditando;
   $('#dlg-item-titulo').textContent = titulo || (editando ? 'Editar producto' : 'Agregar producto');
   f.ubicacion.innerHTML = UBICACIONES.map((u) => `<option>${esc(u)}</option>`).join('');
-  for (const campo of ['id', 'ean', 'nombre', 'marca', 'ubicacion']) {
-    if (datos[campo] !== undefined && datos[campo] !== '') f[campo].value = datos[campo];
+  for (const campo of ['ean', 'nombre', 'marca', 'ubicacion']) {
+    f[campo].value = datos[campo] !== undefined && datos[campo] !== null ? datos[campo] : '';
   }
+  if (!f.ubicacion.value) f.ubicacion.value = UBICACIONES[0];
   const peso = leerPeso(datos.peso);
   if (peso) {
     f.pesoValor.value = numeroLindo(peso.valor);
@@ -667,7 +674,10 @@ async function guardarItem(ev) {
   const cantidades = fd.getAll('cantidad').map(Number);
   const vencimientos = fd.getAll('vencimiento');
   const datos = Object.fromEntries(fd);
-  const editando = Boolean(datos.id);
+  // El lote a editar sale de abrirItem, nunca de lo que haya quedado en el formulario.
+  datos.id = itemEditando;
+  if (!itemEditando) delete datos.id;
+  const editando = Boolean(itemEditando);
   const valor = String(datos.pesoValor || '').trim();
   datos.peso = valor ? `${valor} ${datos.pesoUnidad}` : '';
   if (valor && !leerPeso(datos.peso)) return toast('El peso tiene que ser un número, por ejemplo 500 o 1,5', true);
@@ -895,12 +905,13 @@ function conectarEventos() {
     $('input[name=vencimiento]', fila).focus();
   });
   $('#btn-eliminar').addEventListener('click', async () => {
-    const antes = copiaLote(f.id.value);
+    if (!itemEditando) return;
+    const antes = copiaLote(itemEditando);
     const texto = antes
       ? `¿Eliminar ${antes.nombre} (${antes.cantidad}${antes.vencimiento ? ', vence ' + fechaCorta(antes.vencimiento) : ''})? No se agrega a la lista de compras.`
       : '¿Eliminar este producto del inventario?';
     if (!confirm(texto)) return;
-    if (await hacer('eliminar', { id: f.id.value }, null, true)) {
+    if (await hacer('eliminar', { id: itemEditando }, null, true)) {
       $('#dlg-item').close();
       if (antes) ofrecerDeshacer(`Eliminado: ${antes.nombre}`, antes, Number(antes.cantidad));
     }
