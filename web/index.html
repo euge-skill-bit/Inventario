@@ -73,26 +73,35 @@
         <details>
           <summary>📦 Cargar productos</summary>
           <ul>
-            <li><b>Escanear</b>: apuntá al código de barras. El nombre, la marca y el peso se completan solos si el producto es conocido.</li>
+            <li><b>Escanear</b>: apuntá al código de barras. El nombre, la marca y el peso se completan solos si el producto ya se cargó alguna vez o está en el catálogo de supermercados argentinos. Si no aparece, escribilo una vez y queda guardado.</li>
             <li><b>＋</b>: cargar a mano (para productos sin código).</li>
-            <li><b>+ Otro vencimiento</b>: si tenés varias unidades con fechas distintas, cargalas juntas.</li>
+            <li><b>Peso o contenido</b>: es el de cada unidad (por ejemplo, 500 g). En la lista se ve el total.</li>
+            <li><b>+ Otro vencimiento</b>: si tenés varias unidades con fechas distintas, cargalas todas juntas.</li>
             <li>El <b>+</b> redondo de cada producto carga más de lo mismo sin escanear.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>🔎 Escanear algo que ya tenés</summary>
+          <ul>
+            <li>Aparecen dos opciones: <b>＋ Cargar más</b> (compraste más) o <b>− Usé uno</b> (descuenta 1 del que vence primero).</li>
+            <li>Si solo querías ver cuánto hay, tocá <b>Cancelar</b>.</li>
           </ul>
         </details>
         <details>
           <summary>🍽️ Usar y corregir</summary>
           <ul>
-            <li>Escaneá algo que ya está y elegí <b>Usé uno</b>, o tocá <b>−</b> en la lista. Se descuenta del que vence primero.</li>
-            <li>Tocá la fecha de un producto para <b>editarlo</b> o <b>eliminarlo</b>.</li>
-            <li>¿Te equivocaste? Durante unos segundos aparece <b>DESHACER</b> abajo.</li>
+            <li>Tocá <b>−</b> o <b>+</b> en la lista para cambiar la cantidad.</li>
+            <li>Tocá la fecha de un producto para <b>editarlo</b> o <b>eliminarlo</b>. Cada fecha se edita por separado.</li>
+            <li>¿Te equivocaste? Durante unos segundos aparece <b>DESHACER</b> abajo (después de Usé uno, de llegar a 0 o de eliminar).</li>
           </ul>
         </details>
         <details>
           <summary>🛒 Lista de compras</summary>
           <ul>
-            <li>Cuando de un producto queda <b>1</b>, pasa solo a la lista. Se suman todas las marcas con el mismo nombre (por ejemplo, "Leche entera").</li>
-            <li>En el producto podés cambiar <b>Pasar a compras cuando queden</b> (por ejemplo, 2 para la yerba, o 0 para la sal).</li>
+            <li>Cuando de un producto queda <b>1</b>, pasa solo a la lista. Se suman todas las marcas con el mismo nombre (por ejemplo, "Leche entera"): conviene usar nombres cortos y sin marca.</li>
+            <li>En el producto podés cambiar <b>Pasar a compras cuando queden</b> (por ejemplo, 2 para la yerba, o 0 para la sal, que entra recién cuando se termina).</li>
             <li>Al cargar más de lo que estaba en la lista, se tacha solo. <b>→ Almacén</b> carga lo comprado.</li>
+            <li><b>⟳</b> (arriba) actualiza y revisa todo el almacén.</li>
             <li><b>Compartir lista</b> la manda por WhatsApp, Keep, etc.</li>
           </ul>
         </details>
@@ -120,12 +129,42 @@
           </ul>
         </details>
         <details>
+          <summary>👪 Familia</summary>
+          <ul>
+            <li>Arriba, en <b>Sumar a la familia</b>, mandá el link por WhatsApp. Cada persona lo abre en Chrome, pone su nombre e instala la app (menú ⋮ → <b>Instalar app</b>).</li>
+            <li>Todos ven lo mismo, y queda anotado quién hizo cada cambio.</li>
+            <li>Si la app aparece sin datos o pide la conexión, volvé a abrir ese link.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>🔄 Tener la app al día</summary>
+          <ul>
+            <li>La app se actualiza sola: cerrala del todo (sacala de las apps recientes) y abrila de nuevo.</li>
+            <li>La versión instalada figura abajo de todo en esta pantalla. Conviene que toda la familia tenga la misma.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>🆘 Si falta algo</summary>
+          <ul>
+            <li>En la planilla, la hoja <b>Historial</b> muestra cada producto que se sacó: qué, quién y cuándo.</li>
+            <li>Google guarda todas las versiones: en la planilla, <b>Archivo → Historial de versiones</b>. Ahí podés copiar filas de antes y pegarlas en la planilla actual.</li>
+          </ul>
+        </details>
+        <details>
           <summary>📊 La planilla de Google</summary>
           <ul>
             <li><b>Inventario</b>: lo que hay ahora en el almacén (es la que manda).</li>
             <li><b>Catalogo</b>: la memoria de códigos de barras → nombres. No se borra nunca.</li>
             <li><b>Compras</b>, <b>Minimos</b> e <b>Historial</b> (qué se borró, quién y cuándo).</li>
             <li>Mirala todo lo que quieras, pero <b>no agregues, borres ni ordenes columnas</b>: la app depende de ese orden.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>🔧 Para quien administra</summary>
+          <ul>
+            <li>Para actualizar el script: abrí en <b>script.google.com</b> el proyecto cuya dirección <b>/exec</b> es la misma que figura arriba en Conexión.</li>
+            <li>Pegá el código nuevo, guardá y andá a <b>Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar</b>. La dirección no cambia.</li>
+            <li><b>No ejecutes setup</b> ni crees una implementación nueva: se armaría otra planilla vacía.</li>
           </ul>
         </details>
       </div>
