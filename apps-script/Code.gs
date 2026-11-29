@@ -126,13 +126,44 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
-    const res = accion(pedido.datos || {}, String(pedido.usuario || '').slice(0, 40));
+    // Si la respuesta se perdió, la app manda el mismo pedido otra vez: no se vuelve a aplicar.
+    const opId = String(pedido.opId || '').slice(0, 40);
+    if (opId && leerPedidos().some((p) => p.id === opId)) {
+      return responder(Object.assign({ ok: true, repetido: true }, estado()));
+    }
+    // `alias` junta qué id real recibió cada cosa que la app creó con un id temporal.
+    const alias = {};
+    const res = accion(pedido.datos || {}, String(pedido.usuario || '').slice(0, 40), alias);
+    if (opId) anotarPedido(opId, alias);
     return responder(Object.assign({ ok: true }, res));
   } catch (err) {
     return responder({ ok: false, error: String((err && err.message) || err) });
   } finally {
     lock.releaseLock();
   }
+}
+
+// ───────────────────────── Pedidos ya aplicados ─────────────────────────
+
+/** Una propiedad del script admite hasta 9 KB: se guardan los últimos pedidos que entren. */
+const MAX_PEDIDOS = 8500;
+
+function leerPedidos() {
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty('PEDIDOS') || '[]');
+}
+
+function anotarPedido(id, alias) {
+  const pedidos = leerPedidos();
+  pedidos.push(Object.keys(alias).length ? { id, alias } : { id });
+  while (JSON.stringify(pedidos).length > MAX_PEDIDOS) pedidos.shift();
+  PropertiesService.getScriptProperties().setProperty('PEDIDOS', JSON.stringify(pedidos));
+}
+
+/** "tmp-abc" → el id que recibió en la planilla (si no se conoce, queda igual). */
+function idReal(id) {
+  if (String(id).indexOf('tmp-') !== 0) return String(id);
+  const p = leerPedidos().find((x) => x.alias && x.alias[id]);
+  return p ? p.alias[id] : String(id);
 }
 
 function responder(obj) {
@@ -166,12 +197,15 @@ const ACCIONES = {
    * Agrega stock. Acepta `lotes: [{cantidad, vencimiento}, ...]` para cargar el mismo
    * producto con varias fechas de una vez (si no viene, usa cantidad y vencimiento sueltos).
    */
-  agregar: (d, usuario) => {
+  agregar: (d, usuario, alias) => {
     const lotes = Array.isArray(d.lotes) && d.lotes.length ? d.lotes.slice(0, 30) : [d];
     // Se valida todo antes de escribir, para no dejar una carga a medias.
     const items = lotes.map((l) =>
       validarItem(Object.assign({}, d, { cantidad: l.cantidad, vencimiento: l.vencimiento || '' })));
-    items.forEach((item) => agregarLote(item, usuario));
+    items.forEach((item, i) => {
+      const id = agregarLote(item, usuario);
+      if (lotes[i].tmpId) alias[lotes[i].tmpId] = id;
+    });
     const item = items[0];
     if (d.minimo !== undefined) guardarMinimo(item.nombre, d.minimo, usuario);
     if (item.ean) {
@@ -250,11 +284,13 @@ const ACCIONES = {
     return estado();
   },
 
-  compraAgregar: (d, usuario) => {
+  compraAgregar: (d, usuario, alias) => {
     const nombre = texto(d.nombre, 80);
     if (!nombre) throw new Error('Falta el nombre');
+    const id = nuevoId();
+    if (d.tmpId) alias[d.tmpId] = id;
     insertar('compras', {
-      id: nuevoId(), ean: limpiarEan(d.ean) || '', nombre,
+      id, ean: limpiarEan(d.ean) || '', nombre,
       cantidad: Math.max(1, Math.round(num(d.cantidad) || 1)),
       agregado: ahoraIso(), comprado: '', origen: 'manual', usuario,
     });
@@ -292,9 +328,11 @@ function agregarLote(item, usuario) {
     existente.actualizado = ahora;
     existente.usuario = usuario;
     escribir('inventario', existente);
-  } else {
-    insertar('inventario', Object.assign({}, item, { id: nuevoId(), alta: ahora, actualizado: ahora, usuario }));
+    return existente.id;
   }
+  const id = nuevoId();
+  insertar('inventario', Object.assign({}, item, { id, alta: ahora, actualizado: ahora, usuario }));
+  return id;
 }
 
 // ───────────────────────── Lógica de compras ─────────────────────────
@@ -476,7 +514,7 @@ function estado() {
     umbral: CONFIG.UMBRAL_COMPRA,
     minimos: Object.fromEntries(leerMinimos()),
     // La app usa este número para saber qué funciones tiene el script publicado.
-    version: 3,
+    version: 4,
   };
 }
 
@@ -544,7 +582,8 @@ function borrarFila(k, o, usuario, motivo) {
 }
 
 function buscarPorId(k, id) {
-  const fila = leer(k).find((r) => r.id === String(id));
+  const buscado = idReal(id);
+  const fila = leer(k).find((r) => r.id === buscado);
   if (!fila) throw new Error('No se encontró (puede que otra persona lo haya borrado). Actualizá la lista.');
   return fila;
 }

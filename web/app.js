@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.4.4';
+const VERSION = '0.4.5';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -51,24 +51,29 @@ class ErrorRed extends Error {}
 let cola = leerLS(LS_COLA, []);
 let enLinea = true;
 let enviandoCola = false;
+let opEnviando = null;
 
 /** Llamada directa a la planilla. Tira ErrorRed si no hay conexión. */
-async function llamar(accion, datos) {
+async function llamar(accion, datos, opId) {
   let r;
   try {
     r = await fetch(config.url, {
       method: 'POST',
       // text/plain evita el "preflight" CORS, que Apps Script no soporta.
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ accion, datos, clave: config.clave, usuario: config.nombre || '' }),
+      body: JSON.stringify({ accion, datos, opId, clave: config.clave, usuario: config.nombre || '' }),
     });
   } catch (e) {
     throw new ErrorRed('Sin conexión con la planilla');
   }
   if (r.status >= 500) throw new ErrorRed('La planilla no responde (' + r.status + ')');
   if (!r.ok) throw new Error('El servidor respondió ' + r.status);
+  let cuerpo;
+  try { cuerpo = await r.text(); } catch (e) {
+    throw new ErrorRed('Se cortó la conexión con la planilla');
+  }
   let j;
-  try { j = await r.json(); } catch (e) {
+  try { j = JSON.parse(cuerpo); } catch (e) {
     throw new Error('Respuesta inesperada. Revisá que la dirección termine en /exec');
   }
   if (!j.ok) throw new Error(j.error || 'Error desconocido');
@@ -81,9 +86,12 @@ async function api(accion, datos = {}) {
     throw new Error('Primero configurá la conexión');
   }
   const escritura = ESCRITURAS.has(accion);
+  // El identificador se crea antes del primer envío: si hay que reintentar, va el mismo.
+  const op = escritura ? prepararCambio(accion, datos) : { accion, datos };
+  datos = op.datos;
   // Con cambios pendientes, lo nuevo va detrás en la cola para respetar el orden.
   if (escritura && cola.length) {
-    encolar(accion, datos, false);
+    encolar(op, false);
     enviarCola();
     return { ok: true, offline: true };
   }
@@ -95,7 +103,7 @@ async function api(accion, datos = {}) {
   if (optimista) aplicarLocal(accion, datos);
   ocupado(1);
   try {
-    const j = await llamar(accion, datos);
+    const j = await llamar(accion, datos, op.opId);
     marcarRed(true);
     if (j.inventario) aplicarEstado(j);
     return j;
@@ -103,7 +111,8 @@ async function api(accion, datos = {}) {
     if (e instanceof ErrorRed) {
       marcarRed(false);
       if (escritura) {
-        encolar(accion, datos, optimista);
+        op.intentado = true;
+        encolar(op, optimista);
         return { ok: true, offline: true, mensaje: 'Sin conexión: quedó guardado en el celular y se envía al volver internet' };
       }
     }
@@ -142,7 +151,8 @@ function aplicarEstado(j) {
 }
 
 function guardarCache() {
-  guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, umbral: app.umbral, minimos: app.minimos });
+  guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, umbral: app.umbral, minimos: app.minimos,
+    versionApi: app.versionApi });
 }
 
 async function refrescar() {
@@ -176,15 +186,13 @@ function nuevoTmp() {
   return 'tmp-' + Math.random().toString(36).slice(2, 10);
 }
 
-/** Guarda un cambio en la cola (y lo muestra), resolviendo lo que apunta a cosas creadas sin conexión. */
-function encolar(accion, datos, yaAplicado) {
+function nuevoOpId() {
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+/** Le da a un cambio su identificador, y uno temporal a cada cosa que crea. */
+function prepararCambio(accion, datos) {
   datos = JSON.parse(JSON.stringify(datos || {}));
-  const id = String(datos.id || '');
-  if (id.startsWith('tmp-') && ajustarPendiente(accion, datos)) {
-    if (!yaAplicado) aplicarLocal(accion, datos);
-    persistirCola();
-    return;
-  }
   if (accion === 'agregar') {
     const lotes = datos.lotes && datos.lotes.length
       ? datos.lotes : [{ cantidad: datos.cantidad, vencimiento: datos.vencimiento }];
@@ -192,7 +200,19 @@ function encolar(accion, datos, yaAplicado) {
     datos.lotes = lotes;
   }
   if (accion === 'compraAgregar') datos.tmpId = nuevoTmp();
-  cola.push({ accion, datos });
+  return { accion, datos, opId: nuevoOpId() };
+}
+
+/** Guarda un cambio en la cola (y lo muestra), resolviendo lo que apunta a cosas creadas sin conexión. */
+function encolar(op, yaAplicado) {
+  const { accion, datos } = op;
+  const id = String(datos.id || '');
+  if (id.startsWith('tmp-') && ajustarPendiente(accion, datos)) {
+    if (!yaAplicado) aplicarLocal(accion, datos);
+    persistirCola();
+    return;
+  }
+  cola.push(op);
   if (!yaAplicado) aplicarLocal(accion, datos);
   persistirCola();
 }
@@ -202,6 +222,10 @@ function ajustarPendiente(accion, datos) {
   const id = String(datos.id);
   for (let i = 0; i < cola.length; i++) {
     const op = cola[i];
+    // Un pedido que quizás ya llegó a la planilla no se modifica: el cambio nuevo va aparte y el
+    // script (versión 4) sabe a qué corresponde el id temporal. Uno anterior no sabe, así que
+    // ahí se corrige el pedido igual, salvo que se esté enviando en este momento.
+    if (op === opEnviando || (op.intentado && app.versionApi >= 4)) continue;
     if (op.accion === 'agregar') {
       const lote = (op.datos.lotes || []).find((l) => l.tmpId === id);
       if (!lote) continue;
@@ -310,14 +334,21 @@ async function enviarColaUnaVez() {
   try {
     while (cola.length) {
       const op = cola[0];
+      // Los cambios guardados por versiones anteriores de la app no tenían identificador.
+      op.opId = op.opId || nuevoOpId();
+      op.intentado = true;
+      opEnviando = op;
+      persistirCola();
       try {
-        await llamar(op.accion, op.datos);
+        await llamar(op.accion, op.datos, op.opId);
         enviados++;
       } catch (e) {
         if (e instanceof ErrorRed) { marcarRed(false); return; }
         // La planilla rechazó el cambio (por ejemplo, otra persona ya lo había borrado): se descarta.
         fallidos++;
         console.warn('Cambio descartado', op, e);
+      } finally {
+        opEnviando = null;
       }
       cola.shift();
       persistirCola();
@@ -1001,6 +1032,7 @@ function iniciar() {
     app.compras = cache.compras || [];
     app.umbral = cache.umbral ?? 1;
     app.minimos = cache.minimos || {};
+    app.versionApi = cache.versionApi;
   }
   render();
   actualizarIndicador();
