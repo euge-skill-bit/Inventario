@@ -44,6 +44,19 @@
       </div>
     </section>
 
+    <!-- RECETAS -->
+    <section id="vista-recetas" class="vista" hidden>
+      <div class="recetas-cab">
+        <p id="recetas-elegidos" class="ayuda"></p>
+        <div class="botones">
+          <button id="btn-recetas-cookpad" class="boton">🔎 Buscar recetas</button>
+          <button id="btn-recetas-google" class="boton secundario">En Google</button>
+        </div>
+      </div>
+      <input id="buscar-ingrediente" type="search" placeholder="Filtrar ingredientes…" autocomplete="off">
+      <div id="lista-recetas"></div>
+    </section>
+
     <!-- AJUSTES -->
     <section id="vista-ajustes" class="vista" hidden>
       <form id="form-ajustes" class="tarjeta formulario">
@@ -103,6 +116,14 @@
             <li>Al cargar más de lo que estaba en la lista, se tacha solo. <b>→ Almacén</b> carga lo comprado.</li>
             <li><b>⟳</b> (arriba) actualiza y revisa todo el almacén.</li>
             <li><b>Compartir lista</b> la manda por WhatsApp, Keep, etc.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>🍳 Recetas</summary>
+          <ul>
+            <li>En <b>Recetas</b> está todo lo que tenés. Vienen marcados los que vencen en las próximas 2 semanas, para aprovecharlos primero.</li>
+            <li>Tildá 2 a 4 ingredientes y tocá <b>Buscar recetas</b>: se abren recetas caseras de Cookpad Argentina que los usan. <b>En Google</b> busca lo mismo en todo internet.</li>
+            <li>No hace falta tener todo lo que pide la receta: elegí la que más se acerque.</li>
           </ul>
         </details>
         <details>
@@ -175,6 +196,7 @@
   <nav class="pestanas">
     <button data-vista="almacen" class="activa"><span>🏠</span>Almacén</button>
     <button data-vista="compras"><span>🛒</span>Compras <b id="badge-compras" hidden></b></button>
+    <button data-vista="recetas"><span>🍳</span>Recetas</button>
     <button data-vista="ajustes"><span>⚙️</span>Ajustes</button>
   </nav>
 

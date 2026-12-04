@@ -192,6 +192,24 @@ input:focus, select:focus { outline: 2px solid var(--primario); outline-offset: 
 .producto-cab .mas { border: 0; background: var(--primario-suave); color: var(--primario); border-radius: 50%; width: 28px; height: 28px; font-size: 1.1rem; line-height: 1; cursor: pointer; flex: none; align-self: center; }
 .ayuda-campo { display: block; font-size: .75rem; margin-top: 2px; }
 
+/* Recetas */
+.recetas-cab {
+  position: sticky; top: 64px; z-index: 4; background: var(--fondo);
+  padding: 4px 0 10px; margin-bottom: 4px;
+}
+.recetas-cab .ayuda { margin-bottom: 8px; }
+.recetas-cab .botones { margin-top: 0; flex-wrap: nowrap; }
+.recetas-cab #btn-recetas-cookpad { flex: 1; }
+#buscar-ingrediente { margin-bottom: 10px; }
+.ingrediente {
+  display: flex; align-items: center; gap: 10px; background: var(--tarjeta);
+  padding: 10px 12px; border-radius: 12px; margin-bottom: 6px; border: 1px solid var(--borde); cursor: pointer;
+}
+.ingrediente.elegido { border-color: var(--primario); background: var(--primario-suave); }
+.ingrediente input { width: 24px; height: 24px; accent-color: var(--primario); flex: none; }
+.ingrediente .nombre { flex: 1; min-width: 0; }
+.ingrediente .nombre small { display: block; color: var(--suave); font-size: .78rem; }
+
 /* Instructivo en Ajustes */
 .instructivo details { border-top: 1px solid var(--borde); }
 .instructivo details:last-child { border-bottom: 1px solid var(--borde); }

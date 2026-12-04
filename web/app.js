@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.4.5';
+const VERSION = '0.4.6';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -518,7 +518,7 @@ function irA(vista) {
   app.vista = vista;
   $$('.vista').forEach((v) => { v.hidden = v.id !== 'vista-' + vista; });
   $$('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista));
-  $('#titulo').textContent = { almacen: 'Almacén', compras: 'Lista de compras', ajustes: 'Ajustes' }[vista];
+  $('#titulo').textContent = { almacen: 'Almacén', compras: 'Lista de compras', recetas: '¿Qué cocino?', ajustes: 'Ajustes' }[vista];
   if (vista === 'ajustes') cargarAjustes();
   window.scrollTo(0, 0);
 }
@@ -627,9 +627,93 @@ function renderCompras() {
   $('#btn-compartir').disabled = !pendientes.length;
 }
 
+// ───────────────────────── Render: recetas ─────────────────────────
+//
+// Lista de ingredientes (productos agrupados por nombre) para elegir algunos y buscar
+// recetas en internet. Vienen marcados los que vencen pronto, para aprovecharlos primero.
+
+const DIAS_RECETA = 14;          // se sugieren los que vencen dentro de estos días
+const MAX_SUGERIDOS = 3;
+const MUCHOS_INGREDIENTES = 5;   // con más, los buscadores encuentran pocas recetas
+
+const recetas = { elegidos: new Set(), tocado: false, filtro: '' };
+
+function ingredientes() {
+  const grupos = new Map();
+  for (const l of app.inventario) {
+    const k = claveCompra(l);
+    if (!k) continue;
+    const g = grupos.get(k) || { clave: k, nombre: l.nombre.trim(), total: 0, vto: '' };
+    g.total += Number(l.cantidad || 0);
+    if (l.vencimiento && (!g.vto || l.vencimiento < g.vto)) g.vto = l.vencimiento;
+    grupos.set(k, g);
+  }
+  return [...grupos.values()].sort((a, b) =>
+    (a.vto || '9999').localeCompare(b.vto || '9999') || a.nombre.localeCompare(b.nombre));
+}
+
+/** Marca sola los que vencen pronto (sin los vencidos), mientras la persona no haya elegido a mano. */
+function sugerirIngredientes(lista) {
+  if (recetas.tocado) {
+    // Si se terminó algo que estaba elegido, se saca de la selección.
+    const hay = new Set(lista.map((i) => i.clave));
+    for (const k of recetas.elegidos) if (!hay.has(k)) recetas.elegidos.delete(k);
+    return;
+  }
+  recetas.elegidos = new Set(lista
+    .filter((i) => i.vto && diasHasta(i.vto) >= 0 && diasHasta(i.vto) <= DIAS_RECETA)
+    .slice(0, MAX_SUGERIDOS)
+    .map((i) => i.clave));
+}
+
+function renderRecetas() {
+  const lista = ingredientes();
+  sugerirIngredientes(lista);
+  const elegidos = lista.filter((i) => recetas.elegidos.has(i.clave));
+  const n = elegidos.length;
+  $('#recetas-elegidos').innerHTML = n
+    ? `Con <b>${elegidos.map((i) => esc(i.nombre)).join(', ')}</b>` +
+      (n > MUCHOS_INGREDIENTES ? '<br>Son muchos: con 2 a 4 aparecen más recetas.' : '')
+    : 'Tocá 2 a 4 ingredientes para buscar qué cocinar. Vienen marcados los que vencen pronto.';
+  $('#btn-recetas-cookpad').disabled = !n;
+  $('#btn-recetas-google').disabled = !n;
+
+  const q = sinAcentos(recetas.filtro);
+  const visibles = lista.filter((i) => !q || sinAcentos(i.nombre).includes(q));
+  const cont = $('#lista-recetas');
+  if (!lista.length) {
+    cont.innerHTML = `<div class="vacio"><b>🍳</b>Cuando cargues productos en el almacén, aparecen acá para buscar recetas.</div>`;
+    return;
+  }
+  cont.innerHTML = visibles.map((i) => {
+    const v = i.vto ? etiquetaVencimiento(i.vto) : null;
+    return `
+    <label class="ingrediente ${recetas.elegidos.has(i.clave) ? 'elegido' : ''}">
+      <input type="checkbox" data-ingrediente="${esc(i.clave)}" ${recetas.elegidos.has(i.clave) ? 'checked' : ''}>
+      <span class="nombre">${esc(i.nombre)}<small>${i.total} en el almacén</small></span>
+      ${v ? `<span class="etiqueta ${v.clase}">${esc(v.texto)}</span>` : ''}
+    </label>`;
+  }).join('') || `<div class="vacio">Ningún ingrediente coincide.</div>`;
+}
+
+/** Nombres elegidos, listos para buscar ("puré de tomates arroz"). */
+function terminosReceta() {
+  return ingredientes().filter((i) => recetas.elegidos.has(i.clave)).map((i) => i.nombre.toLowerCase());
+}
+
+function buscarRecetas(donde) {
+  const t = terminosReceta();
+  if (!t.length) return;
+  const url = donde === 'google'
+    ? 'https://www.google.com/search?q=' + encodeURIComponent('recetas con ' + t.join(', '))
+    : 'https://cookpad.com/ar/buscar/' + encodeURIComponent(t.join(' '));
+  window.open(url, '_blank', 'noopener');
+}
+
 function render() {
   renderAlmacen();
   renderCompras();
+  renderRecetas();
 }
 
 // ───────────────────────── Formulario de producto ─────────────────────────
@@ -982,6 +1066,19 @@ function conectarEventos() {
 
   // Ajustes
   $('#form-ajustes').addEventListener('submit', guardarAjustes);
+
+  // Recetas
+  $('#lista-recetas').addEventListener('change', (e) => {
+    const c = e.target.closest('[data-ingrediente]');
+    if (!c) return;
+    recetas.tocado = true;
+    if (c.checked) recetas.elegidos.add(c.dataset.ingrediente);
+    else recetas.elegidos.delete(c.dataset.ingrediente);
+    renderRecetas();
+  });
+  $('#buscar-ingrediente').addEventListener('input', (e) => { recetas.filtro = e.target.value; renderRecetas(); });
+  $('#btn-recetas-cookpad').addEventListener('click', () => buscarRecetas('cookpad'));
+  $('#btn-recetas-google').addEventListener('click', () => buscarRecetas('google'));
   const MSG_FAMILIA = 'Abrí este link en Chrome para conectarte al inventario del almacén:';
   $('#btn-link-whatsapp').addEventListener('click', () => {
     const url = linkFamilia();
