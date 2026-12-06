@@ -1,8 +1,10 @@
 // Service worker: guarda la app en el celular para que abra rápido y sin conexión.
 // Al cambiar cualquier archivo de la app, subí este número para que se actualice.
-const CACHE = 'almacen-v17';
+const CACHE = 'almacen-v19';
 // El catálogo SEPA va en su propio espacio para que no se borre al actualizar la app.
 const CACHE_SEPA = 'almacen-sepa';
+// Fotos de las recetas, también aparte para que no se borren al actualizar la app.
+const CACHE_FOTOS = 'almacen-fotos';
 const ARCHIVOS = [
   './',
   'index.html',
@@ -22,7 +24,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((claves) => Promise.all(claves.filter((k) => k !== CACHE && k !== CACHE_SEPA).map((k) => caches.delete(k))))
+      .then((claves) => Promise.all(claves.filter((k) => k !== CACHE && k !== CACHE_SEPA && k !== CACHE_FOTOS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

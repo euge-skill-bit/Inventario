@@ -57,15 +57,37 @@
 
     <!-- RECETAS -->
     <section id="vista-recetas" class="vista" hidden>
-      <div class="recetas-cab">
-        <p id="recetas-elegidos" class="ayuda"></p>
-        <div class="botones">
-          <button id="btn-recetas-cookpad" class="boton">🔎 Buscar recetas</button>
-          <button id="btn-recetas-google" class="boton secundario">En Google</button>
-        </div>
+      <div class="segmentos" role="tablist">
+        <button data-sub="flia" class="activa">📖 Recetas flia</button>
+        <button data-sub="ideas">🔎 Buscar recetas</button>
       </div>
-      <input id="buscar-ingrediente" type="search" placeholder="Filtrar ingredientes…" autocomplete="off">
-      <div id="lista-recetas"></div>
+
+      <!-- Recetas de la familia -->
+      <div id="sub-flia">
+        <div class="fila-busca">
+          <input id="buscar-receta" type="search" placeholder="Buscar por nombre o ingrediente…" autocomplete="off">
+          <button id="btn-nueva-receta" class="boton">＋ Nueva</button>
+        </div>
+        <div id="filtro-receta" class="aviso-orden" hidden></div>
+        <p id="aviso-receta-script" class="aviso-script" hidden>Para guardar recetas hay que actualizar el script (ver Ajustes → Para quien administra).</p>
+        <div id="lista-flia"></div>
+      </div>
+
+      <!-- Buscar ideas en internet y en nuestras recetas -->
+      <div id="sub-ideas" hidden>
+        <div class="recetas-cab">
+          <p id="recetas-elegidos" class="ayuda"></p>
+          <div class="botones">
+            <button id="btn-recetas-google" class="boton">🔎 Buscar en Google</button>
+            <button id="btn-recetas-flia" class="boton secundario">📖 En Recetas flia</button>
+          </div>
+        </div>
+        <div class="fila-busca">
+          <input id="buscar-ingrediente" type="search" placeholder="Filtrar ingredientes…" autocomplete="off">
+          <button id="btn-ingr-todos" class="boton secundario">Todos</button>
+        </div>
+        <div id="lista-recetas"></div>
+      </div>
     </section>
 
     <!-- AJUSTES -->
@@ -143,8 +165,10 @@
         <details>
           <summary>🍳 Recetas</summary>
           <ul>
-            <li>En <b>Recetas</b> está todo lo que tenés. Vienen marcados los que vencen en las próximas 2 semanas, para aprovecharlos primero.</li>
-            <li>Tildá 2 a 4 ingredientes y tocá <b>Buscar recetas</b>: se abren recetas caseras de Cookpad Argentina que los usan. <b>En Google</b> busca lo mismo en todo internet.</li>
+            <li><b>Recetas flia</b> es el recetario de la familia: tocá <b>＋ Nueva</b> y cargá título, foto (opcional), ingredientes y paso a paso. Lo ven todos los celulares.</li>
+            <li>Al cocinar, tocá un ingrediente o un paso para tacharlo.</li>
+            <li>En <b>Buscar recetas</b> está todo lo que tenés. Vienen marcados los que vencen en las próximas 2 semanas, para aprovecharlos primero.</li>
+            <li>Tildá 2 a 4 ingredientes (<b>Todos / Ninguno</b> marca o desmarca los que se ven) y tocá <b>Buscar en Google</b>. <b>En Recetas flia</b> busca entre las recetas que cargamos nosotros.</li>
             <li>No hace falta tener todo lo que pide la receta: elegí la que más se acerque.</li>
           </ul>
         </details>
@@ -263,6 +287,79 @@
         <button type="button" id="btn-eliminar" class="boton peligro" hidden>Eliminar</button>
         <span class="espacio"></span>
         <button type="button" value="cancelar" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="submit" class="boton">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Ver una receta -->
+  <dialog id="dlg-receta">
+    <div class="formulario receta-ver">
+      <img id="rv-foto" alt="" hidden>
+      <h2 id="rv-titulo"></h2>
+      <p id="rv-autor" class="ayuda"></p>
+      <h3 class="rv-sub">Ingredientes</h3>
+      <ul id="rv-ingredientes" class="rv-ingredientes"></ul>
+      <h3 class="rv-sub">Paso a paso</h3>
+      <ol id="rv-pasos" class="rv-pasos"></ol>
+      <div id="rv-notas-caja" hidden>
+        <h3 class="rv-sub">Notas</h3>
+        <p id="rv-notas" class="rv-notas"></p>
+      </div>
+      <button type="button" id="rv-compras" class="boton secundario ancho">🛒 Pasar ingredientes a compras</button>
+      <div class="botones">
+        <button type="button" id="rv-compartir" class="boton secundario">Compartir</button>
+        <button type="button" id="rv-editar" class="boton secundario">✏️ Editar</button>
+        <span class="espacio"></span>
+        <button type="button" class="boton" data-cerrar>Cerrar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Pasar los ingredientes de una receta a la lista de compras -->
+  <dialog id="dlg-receta-compras">
+    <div class="formulario">
+      <h2>Ingredientes a compras</h2>
+      <p class="ayuda">Tildá lo que hay que comprar. Los que ya tenés en el almacén vienen sin tildar. Podés corregir el nombre.</p>
+      <div id="rc-lista" class="rc-lista"></div>
+      <div class="botones">
+        <span class="espacio"></span>
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="button" id="rc-agregar" class="boton">Agregar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Cargar o editar una receta -->
+  <dialog id="dlg-receta-form">
+    <form id="form-receta" method="dialog" class="formulario">
+      <h2 id="rf-titulo-dlg">Nueva receta</h2>
+      <input type="hidden" name="id">
+      <label>Título
+        <input name="titulo" required maxlength="120" autocomplete="off" placeholder="Ej: Milanesas de berenjena">
+      </label>
+      <div class="rf-foto">
+        <img id="rf-previa" alt="" hidden>
+        <div class="botones">
+          <label class="boton secundario rf-elegir">📷 <span id="rf-foto-txt">Agregar foto (opcional)</span>
+            <input id="rf-archivo" type="file" accept="image/*" hidden>
+          </label>
+          <button type="button" id="rf-quitar-foto" class="boton texto" hidden>Quitar foto</button>
+        </div>
+      </div>
+      <label>Ingredientes <small>(uno por renglón)</small>
+        <textarea name="ingredientes" rows="6" placeholder="2 berenjenas&#10;1 taza de pan rallado&#10;2 huevos"></textarea>
+      </label>
+      <label>Paso a paso <small>(un paso por renglón)</small>
+        <textarea name="pasos" rows="8" placeholder="Cortar las berenjenas en rodajas.&#10;Pasarlas por huevo y pan rallado.&#10;Hornear 25 minutos."></textarea>
+      </label>
+      <label>Notas <small>(opcional: trucos, "con menos sal", de quién es…)</small>
+        <textarea name="notas" rows="3"></textarea>
+      </label>
+      <div class="botones">
+        <button type="button" id="rf-eliminar" class="boton peligro" hidden>Eliminar</button>
+        <span class="espacio"></span>
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
         <button type="submit" class="boton">Guardar</button>
       </div>
     </form>

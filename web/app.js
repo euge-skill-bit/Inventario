@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.5.3';
+const VERSION = '0.6.0';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -13,6 +13,7 @@ const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
 const app = {
   inventario: [],
   compras: [],
+  recetasFlia: [],
   umbral: 1,
   minimos: {},
   rubros: {},
@@ -44,7 +45,8 @@ function guardarLS(k, v) {
 
 const LS_COLA = 'inv.cola';
 const ESCRITURAS = new Set(['agregar', 'actualizar', 'sumar', 'consumir', 'eliminar', 'minimo',
-  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar', 'compraCategoria', 'compraImportar', 'categoriasGuardar']);
+  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar', 'compraCategoria', 'compraImportar', 'categoriasGuardar', 'recetaGuardar', 'recetaEliminar']);
+const OPS_RECETA = new Set(['recetaGuardar', 'recetaEliminar']);
 // Estas se muestran antes de que responda la planilla, para que se sientan instantáneas.
 const OPTIMISTAS = new Set(['sumar', 'compraMarcar']);
 
@@ -108,6 +110,7 @@ async function api(accion, datos = {}) {
     const j = await llamar(accion, datos, op.opId);
     marcarRed(true);
     if (j.inventario) aplicarEstado(j);
+    if (j.recetas) aplicarRecetas(j.recetas);
     return j;
   } catch (e) {
     if (e instanceof ErrorRed) {
@@ -155,7 +158,7 @@ function aplicarEstado(j) {
 }
 
 function guardarCache() {
-  guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, umbral: app.umbral, minimos: app.minimos,
+  guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, recetas: app.recetasFlia, umbral: app.umbral, minimos: app.minimos,
     rubros: app.rubros, categorias: app.categorias, versionApi: app.versionApi });
 }
 
@@ -165,6 +168,7 @@ async function refrescar() {
   try {
     const j = await api('estado');
     if (j.mensaje) toast(j.mensaje);
+    if (app.vista === 'recetas') cargarRecetas();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -204,6 +208,7 @@ function prepararCambio(accion, datos) {
     datos.lotes = lotes;
   }
   if (accion === 'compraAgregar') datos.tmpId = nuevoTmp();
+  if (accion === 'recetaGuardar' && !datos.id) datos.tmpId = nuevoTmp();
   if (accion === 'compraImportar') (datos.items || []).forEach((it) => { it.tmpId = nuevoTmp(); });
   return { accion, datos, opId: nuevoOpId() };
 }
@@ -318,6 +323,21 @@ function aplicarLocal(accion, d) {
     for (const [k, v] of Object.entries(app.rubros || {})) {
       if (v in cambios) { if (cambios[v]) app.rubros[k] = cambios[v]; else delete app.rubros[k]; }
     }
+  } else if (accion === 'recetaGuardar') {
+    // Se puede repetir sin duplicar: se busca por id (o por el id temporal de una receta nueva).
+    const id = d.id || d.tmpId;
+    let r = app.recetasFlia.find((x) => x.id === id);
+    if (!r) { r = { id, foto: '', usuario: config.nombre || '' }; app.recetasFlia.push(r); }
+    r.titulo = d.titulo;
+    r.ingredientes = d.ingredientes || '';
+    r.pasos = d.pasos || '';
+    r.notas = d.notas || '';
+    if (typeof d.foto === 'string') {
+      r.foto = d.foto ? 'local-' + d.foto.length : '';
+      if (d.foto) fotosMem.set(r.id + ':' + r.foto, d.foto);
+    }
+  } else if (accion === 'recetaEliminar') {
+    app.recetasFlia = app.recetasFlia.filter((x) => x.id !== d.id);
   } else if (accion === 'compraCategoria') {
     const c = app.compras.find((x) => x.id === d.id);
     if (c) { c.categoria = d.categoria; recordarRubro(c.nombre, d.categoria); }
@@ -370,6 +390,7 @@ async function enviarColaUnaVez() {
   ocupado(1);
   let fallidos = 0;
   let enviados = 0;
+  let hubo = false;
   try {
     while (cola.length) {
       const op = cola[0];
@@ -381,6 +402,7 @@ async function enviarColaUnaVez() {
       try {
         await llamar(op.accion, op.datos, op.opId);
         enviados++;
+        if (OPS_RECETA.has(op.accion)) hubo = true;
       } catch (e) {
         if (e instanceof ErrorRed) { marcarRed(false); return; }
         // La planilla rechazó el cambio (por ejemplo, otra persona ya lo había borrado): se descarta.
@@ -393,6 +415,7 @@ async function enviarColaUnaVez() {
       persistirCola();
     }
     marcarRed(true);
+    if (hubo) aplicarRecetas((await llamar('recetasListar', {})).recetas);
     aplicarEstado(await llamar('estado', {}));
     if (enviados || fallidos) {
       toast(fallidos
@@ -557,8 +580,9 @@ function irA(vista) {
   app.vista = vista;
   $$('.vista').forEach((v) => { v.hidden = v.id !== 'vista-' + vista; });
   $$('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === vista));
-  $('#titulo').textContent = { almacen: 'Almacén', compras: 'Lista de compras', recetas: '¿Qué cocino?', ajustes: 'Ajustes' }[vista];
+  $('#titulo').textContent = { almacen: 'Almacén', compras: 'Lista de compras', recetas: 'Recetas', ajustes: 'Ajustes' }[vista];
   if (vista === 'ajustes') cargarAjustes();
+  if (vista === 'recetas' && Date.now() - (app.ultimaRecetas || 0) > 30000) cargarRecetas();
   window.scrollTo(0, 0);
 }
 
@@ -929,11 +953,14 @@ function renderRecetas() {
     ? `Con <b>${elegidos.map((i) => esc(i.nombre)).join(', ')}</b>` +
       (n > MUCHOS_INGREDIENTES ? '<br>Son muchos: con 2 a 4 aparecen más recetas.' : '')
     : 'Tocá 2 a 4 ingredientes para buscar qué cocinar. Vienen marcados los que vencen pronto.';
-  $('#btn-recetas-cookpad').disabled = !n;
   $('#btn-recetas-google').disabled = !n;
+  $('#btn-recetas-flia').disabled = !n;
 
   const q = sinAcentos(recetas.filtro);
   const visibles = lista.filter((i) => !q || sinAcentos(i.nombre).includes(q));
+  const todos = visibles.length > 0 && visibles.every((i) => recetas.elegidos.has(i.clave));
+  $('#btn-ingr-todos').textContent = todos ? 'Ninguno' : 'Todos';
+  $('#btn-ingr-todos').disabled = !visibles.length;
   const cont = $('#lista-recetas');
   if (!lista.length) {
     cont.innerHTML = `<div class="vacio"><b>🍳</b>Cuando cargues productos en el almacén, aparecen acá para buscar recetas.</div>`;
@@ -955,19 +982,313 @@ function terminosReceta() {
   return ingredientes().filter((i) => recetas.elegidos.has(i.clave)).map((i) => i.nombre.toLowerCase());
 }
 
-function buscarRecetas(donde) {
+function buscarRecetas() {
   const t = terminosReceta();
   if (!t.length) return;
-  const url = donde === 'google'
-    ? 'https://www.google.com/search?q=' + encodeURIComponent('recetas con ' + t.join(', '))
-    : 'https://cookpad.com/ar/buscar/' + encodeURIComponent(t.join(' '));
-  window.open(url, '_blank', 'noopener');
+  window.open('https://www.google.com/search?q=' + encodeURIComponent('recetas con ' + t.join(', ')), '_blank', 'noopener');
+}
+
+// ───────────────────────── Recetas de la familia ─────────────────────────
+//
+// Las recetas (título, ingredientes, pasos) viajan en una sola lista; la foto de cada una se pide
+// aparte cuando hace falta y se guarda en el celular. Todo se puede cargar sin conexión.
+
+const CACHE_FOTOS = 'almacen-fotos';
+const fotosMem = new Map();
+const flia = { sub: 'flia', filtro: '', con: [], editando: '', foto: undefined, viendo: '' };
+
+function aplicarRecetas(lista) {
+  app.recetasFlia = lista || [];
+  app.ultimaRecetas = Date.now();
+  app.recetasSinScript = false;
+  for (const op of cola) if (OPS_RECETA.has(op.accion)) aplicarLocal(op.accion, op.datos);
+  guardarCache();
+  render();
+}
+
+async function cargarRecetas() {
+  if (!config.url || !config.clave || cola.length) return;
+  try {
+    await api('recetasListar');
+  } catch (e) {
+    if (/desconocida/i.test(e.message)) { app.recetasSinScript = true; renderFlia(); }
+  }
+}
+
+/** Foto de una receta como "data:image…" ('' si no tiene o no se pudo traer). */
+async function fotoReceta(r) {
+  if (!r || !r.foto) return '';
+  const k = r.id + ':' + r.foto;
+  if (fotosMem.has(k)) return fotosMem.get(k);
+  if (r.foto.startsWith('local-')) return '';
+  const clave = '/__foto/' + encodeURIComponent(k);
+  let url = '';
+  try {
+    const g = await (await caches.open(CACHE_FOTOS)).match(clave);
+    if (g) url = await g.text();
+  } catch (e) { /* sin almacenamiento */ }
+  if (!url) {
+    try { url = (await api('recetaFoto', { id: r.id })).foto || ''; } catch (e) { return ''; }
+    if (url) {
+      try { await (await caches.open(CACHE_FOTOS)).put(clave, new Response(url)); } catch (e) { /* sin almacenamiento */ }
+    }
+  }
+  if (url) fotosMem.set(k, url);
+  return url;
+}
+
+let cargandoFotos = false;
+async function cargarFotosVisibles() {
+  if (cargandoFotos) return;
+  cargandoFotos = true;
+  try {
+    for (;;) {
+      const el = document.querySelector('#lista-flia [data-foto]:not([data-intento])');
+      if (!el) break;
+      el.dataset.intento = '1';
+      const url = await fotoReceta(app.recetasFlia.find((x) => x.id === el.dataset.foto));
+      if (url && el.isConnected) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = url;
+        el.replaceChildren(img);
+      }
+    }
+  } finally { cargandoFotos = false; }
+}
+
+/** Palabra principal de un producto ("Arroz largo fino" → "arroz") para encontrarlo en una receta. */
+function palabraClave(nombre) {
+  const w = sinAcentos(nombre).split(/[^a-z0-9ñ]+/).filter((x) => x.length >= 3)[0] || '';
+  return w.length > 4 ? w.replace(/s$/, '') : w;
+}
+
+function lineas(texto) {
+  return String(texto || '').split('\n').map((l) => l.replace(/^\s*(\d+\s*[.)\-:]|[-•*·])\s*/, '').trim()).filter(Boolean);
+}
+
+function recetasFiltradas() {
+  const q = sinAcentos(flia.filtro).split(/\s+/).filter(Boolean);
+  let lista = app.recetasFlia.map((r) => ({ r, texto: sinAcentos(r.titulo + ' ' + r.ingredientes + ' ' + (r.notas || '')), coin: [] }));
+  if (q.length) lista = lista.filter((x) => q.every((w) => x.texto.includes(w)));
+  if (flia.con.length) {
+    for (const x of lista) x.coin = flia.con.filter((n) => { const k = palabraClave(n); return k && x.texto.includes(k); });
+    lista = lista.filter((x) => x.coin.length);
+    return lista.sort((a, b) => b.coin.length - a.coin.length || a.r.titulo.localeCompare(b.r.titulo));
+  }
+  return lista.sort((a, b) => a.r.titulo.localeCompare(b.r.titulo));
+}
+
+function renderFlia() {
+  $$('.segmentos button').forEach((b) => b.classList.toggle('activa', b.dataset.sub === flia.sub));
+  $('#sub-flia').hidden = flia.sub !== 'flia';
+  $('#sub-ideas').hidden = flia.sub !== 'ideas';
+  $('#aviso-receta-script').hidden = !app.recetasSinScript;
+  const f = $('#filtro-receta');
+  f.hidden = !flia.con.length;
+  if (flia.con.length) {
+    f.innerHTML = `<span>Con <b>${esc(flia.con.join(', '))}</b></span><button type="button" id="btn-quitar-filtro" aria-label="Quitar filtro">✕</button>`;
+  }
+  const lista = recetasFiltradas();
+  const cont = $('#lista-flia');
+  if (!app.recetasFlia.length) {
+    cont.innerHTML = '<div class="vacio"><b>📖</b>Todavía no hay recetas. Tocá <b style="display:inline;font-size:inherit">＋ Nueva</b> para cargar la primera: esas que nos salen bien.</div>';
+    return;
+  }
+  if (!lista.length) {
+    cont.innerHTML = flia.con.length
+      ? '<div class="vacio"><b>🤷</b>Ninguna receta nuestra usa esos ingredientes. Probá buscar en Google.</div>'
+      : '<div class="vacio">No hay recetas que coincidan.</div>';
+    return;
+  }
+  cont.innerHTML = lista.map(({ r, coin }) => {
+    const n = lineas(r.ingredientes).length;
+    const detalle = coin.length ? `<span class="coincide">Usa ${esc(coin.join(', '))}</span>` : `${n} ${n === 1 ? 'ingrediente' : 'ingredientes'}`;
+    return `<button class="receta" data-receta="${esc(r.id)}">
+      <span class="mini-foto" ${r.foto ? `data-foto="${esc(r.id)}"` : ''}>🍽️</span>
+      <span class="datos"><b>${esc(r.titulo)}</b><small>${detalle}${r.usuario ? ' · ' + esc(r.usuario) : ''}</small></span>
+    </button>`;
+  }).join('');
+  cargarFotosVisibles();
+}
+
+async function abrirReceta(id) {
+  const r = app.recetasFlia.find((x) => x.id === id);
+  if (!r) return;
+  flia.viendo = id;
+  $('#rv-titulo').textContent = r.titulo;
+  $('#rv-autor').textContent = r.usuario ? 'Cargada por ' + r.usuario : '';
+  $('#rv-ingredientes').innerHTML = lineas(r.ingredientes).map((l) => `<li>${esc(l)}</li>`).join('') || '<li>—</li>';
+  $('#rv-pasos').innerHTML = lineas(r.pasos).map((l) => `<li>${esc(l)}</li>`).join('') || '<li>—</li>';
+  $('#rv-notas').textContent = r.notas || '';
+  $('#rv-notas-caja').hidden = !r.notas;
+  const img = $('#rv-foto');
+  img.hidden = true;
+  $('#dlg-receta').showModal();
+  const url = await fotoReceta(r);
+  if (url && flia.viendo === id) { img.src = url; img.hidden = false; }
+}
+
+function textoReceta(r) {
+  return [r.titulo, '', 'Ingredientes:', ...lineas(r.ingredientes).map((l) => '• ' + l), '', 'Paso a paso:',
+    ...lineas(r.pasos).map((l, i) => `${i + 1}. ${l}`), ...(r.notas ? ['', 'Notas: ' + r.notas] : [])].join('\n');
+}
+
+async function abrirFormReceta(r) {
+  const f = $('#form-receta');
+  flia.editando = r ? r.id : '';
+  flia.foto = undefined;
+  $('#rf-titulo-dlg').textContent = r ? 'Editar receta' : 'Nueva receta';
+  f.id.value = r ? r.id : '';
+  f.titulo.value = r ? r.titulo : '';
+  f.ingredientes.value = r ? lineas(r.ingredientes).join('\n') : '';
+  f.pasos.value = r ? lineas(r.pasos).join('\n') : '';
+  f.notas.value = r ? r.notas || '' : '';
+  $('#rf-eliminar').hidden = !r;
+  mostrarFotoForm(null);
+  $('#dlg-receta-form').showModal();
+  if (r && r.foto) {
+    const url = await fotoReceta(r);
+    if (url && flia.editando === r.id && flia.foto === undefined) mostrarFotoForm(url);
+  }
+}
+
+function mostrarFotoForm(url) {
+  const img = $('#rf-previa');
+  img.hidden = !url;
+  if (url) img.src = url;
+  $('#rf-quitar-foto').hidden = !url;
+  $('#rf-foto-txt').textContent = url ? 'Cambiar foto' : 'Agregar foto (opcional)';
+}
+
+/** Achica la foto para que entre en la planilla (lado largo 720 px, JPEG). */
+async function reducirFoto(archivo) {
+  const u = URL.createObjectURL(archivo);
+  const im = await new Promise((ok, mal) => {
+    const i = new Image();
+    i.onload = () => ok(i);
+    i.onerror = () => mal(new Error('No se pudo leer la foto'));
+    i.src = u;
+  }).finally(() => URL.revokeObjectURL(u));
+  let d = '';
+  for (const [lado, calidad] of [[720, 0.72], [600, 0.6], [480, 0.5]]) {
+    const k = Math.min(1, lado / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(im.naturalWidth * k));
+    c.height = Math.max(1, Math.round(im.naturalHeight * k));
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(im, 0, 0, c.width, c.height);
+    d = c.toDataURL('image/jpeg', calidad);
+    if (d.length <= 150000) break;
+  }
+  return d;
+}
+
+async function guardarReceta(ev) {
+  ev.preventDefault();
+  if ((app.versionApi || 1) < 7) { toast('Primero hay que actualizar el script (ver Ajustes)', true); return; }
+  const f = $('#form-receta');
+  const datos = { titulo: f.titulo.value.trim(), ingredientes: f.ingredientes.value.trim(), pasos: f.pasos.value.trim(), notas: f.notas.value.trim() };
+  if (!datos.titulo) { toast('Falta el título', true); return; }
+  if (!datos.ingredientes && !datos.pasos) { toast('Cargá los ingredientes o el paso a paso', true); return; }
+  if (flia.editando) datos.id = flia.editando;
+  if (flia.foto !== undefined) datos.foto = flia.foto;
+  $('#dlg-receta-form').close();
+  await hacer('recetaGuardar', datos, 'Receta guardada ✓');
+}
+
+/** "2 berenjenas" → "berenjenas"; "1 taza de pan rallado" → "pan rallado" (se puede corregir a mano). */
+function nombreIngrediente(linea) {
+  const n = linea.replace(/^[\d\s\/.,½¼¾]+(kg|kilos?|gr?s?|litros?|lt?s?|ml|cc|tazas?|cucharad(?:a|ita)s?|cdas?|cdtas?|pizcas?|dientes?|latas?|paquetes?|unidades?|u)?\b\.?\s*(de\s+|del\s+)?/i, '').trim();
+  return n || linea.trim();
+}
+
+function abrirComprasReceta() {
+  const r = app.recetasFlia.find((x) => x.id === flia.viendo);
+  if (!r) return;
+  const tiene = (nombre) => {
+    const k = palabraClave(nombre);
+    return k && app.inventario.some((l) => Number(l.cantidad) > 0 && sinAcentos(l.nombre).includes(k));
+  };
+  $('#rc-lista').innerHTML = lineas(r.ingredientes).map((l) => {
+    const nombre = nombreIngrediente(l);
+    const ya = tiene(nombre);
+    return `<div class="rc-fila"><input type="checkbox" ${ya ? '' : 'checked'}>
+      <input type="text" maxlength="80" value="${esc(nombre)}">${ya ? '<small>ya tenés</small>' : ''}</div>`;
+  }).join('');
+  $('#dlg-receta-compras').showModal();
+}
+
+async function agregarComprasReceta() {
+  if ((app.versionApi || 1) < 7) { toast('Primero hay que actualizar el script (ver Ajustes)', true); return; }
+  const items = $$('#rc-lista .rc-fila').filter((f) => f.querySelector('[type=checkbox]').checked)
+    .map((f) => ({ nombre: f.querySelector('[type=text]').value.trim() })).filter((i) => i.nombre);
+  $('#dlg-receta-compras').close();
+  if (!items.length) return;
+  await hacer('compraImportar', { items }, `${items.length} ingrediente(s) en la lista de compras ✓`);
+}
+
+function conectarRecetasFlia() {
+  $('#rv-compras').addEventListener('click', abrirComprasReceta);
+  $('#rc-agregar').addEventListener('click', agregarComprasReceta);
+  $$('.segmentos button').forEach((b) => b.addEventListener('click', () => { flia.sub = b.dataset.sub; renderFlia(); }));
+  $('#buscar-receta').addEventListener('input', (e) => { flia.filtro = e.target.value; renderFlia(); });
+  $('#btn-nueva-receta').addEventListener('click', () => abrirFormReceta(null));
+  $('#filtro-receta').addEventListener('click', (e) => {
+    if (e.target.closest('#btn-quitar-filtro')) { flia.con = []; renderFlia(); }
+  });
+  $('#lista-flia').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-receta]');
+    if (b) abrirReceta(b.dataset.receta);
+  });
+  $('#btn-recetas-flia').addEventListener('click', () => {
+    flia.con = terminosReceta();
+    flia.filtro = '';
+    $('#buscar-receta').value = '';
+    flia.sub = 'flia';
+    renderFlia();
+    window.scrollTo(0, 0);
+  });
+  // Al cocinar, tocar un ingrediente o un paso lo tacha.
+  $('#dlg-receta').addEventListener('click', (e) => {
+    const li = e.target.closest('#rv-ingredientes li, #rv-pasos li');
+    if (li) li.classList.toggle('hecho');
+  });
+  $('#rv-editar').addEventListener('click', () => {
+    const r = app.recetasFlia.find((x) => x.id === flia.viendo);
+    $('#dlg-receta').close();
+    if (r) abrirFormReceta(r);
+  });
+  $('#rv-compartir').addEventListener('click', () => {
+    const r = app.recetasFlia.find((x) => x.id === flia.viendo);
+    if (r) compartir(r.titulo, textoReceta(r));
+  });
+  $('#form-receta').addEventListener('submit', guardarReceta);
+  $('#rf-archivo').addEventListener('change', async (e) => {
+    const archivo = e.target.files[0];
+    e.target.value = '';
+    if (!archivo) return;
+    try {
+      flia.foto = await reducirFoto(archivo);
+      mostrarFotoForm(flia.foto);
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#rf-quitar-foto').addEventListener('click', () => { flia.foto = ''; mostrarFotoForm(null); });
+  $('#rf-eliminar').addEventListener('click', async () => {
+    const r = app.recetasFlia.find((x) => x.id === flia.editando);
+    if (!r || !confirm(`¿Borrar la receta "${r.titulo}" para toda la familia?`)) return;
+    $('#dlg-receta-form').close();
+    await hacer('recetaEliminar', { id: r.id }, 'Receta borrada');
+  });
 }
 
 function render() {
   renderAlmacen();
   renderCompras();
   renderRecetas();
+  renderFlia();
 }
 
 // ───────────────────────── Formulario de producto ─────────────────────────
@@ -1375,8 +1696,15 @@ function conectarEventos() {
     renderRecetas();
   });
   $('#buscar-ingrediente').addEventListener('input', (e) => { recetas.filtro = e.target.value; renderRecetas(); });
-  $('#btn-recetas-cookpad').addEventListener('click', () => buscarRecetas('cookpad'));
-  $('#btn-recetas-google').addEventListener('click', () => buscarRecetas('google'));
+  $('#btn-recetas-google').addEventListener('click', () => buscarRecetas());
+  $('#btn-ingr-todos').addEventListener('click', () => {
+    const q = sinAcentos(recetas.filtro);
+    const visibles = ingredientes().filter((i) => !q || sinAcentos(i.nombre).includes(q));
+    const todos = visibles.every((i) => recetas.elegidos.has(i.clave));
+    recetas.tocado = true;
+    for (const i of visibles) { if (todos) recetas.elegidos.delete(i.clave); else recetas.elegidos.add(i.clave); }
+    renderRecetas();
+  });
   const MSG_FAMILIA = 'Abrí este link en Chrome para conectarte al inventario del almacén:';
   $('#btn-link-whatsapp').addEventListener('click', () => {
     const url = linkFamilia();
@@ -1420,11 +1748,13 @@ function conectarEventos() {
 function iniciar() {
   $('#version').textContent = VERSION;
   conectarEventos();
+  conectarRecetasFlia();
 
   const cache = leerLS(LS_CACHE, null);
   if (cache) {
     app.inventario = cache.inventario || [];
     app.compras = cache.compras || [];
+    app.recetasFlia = cache.recetas || [];
     app.umbral = cache.umbral ?? 1;
     app.minimos = cache.minimos || {};
     app.rubros = cache.rubros || {};

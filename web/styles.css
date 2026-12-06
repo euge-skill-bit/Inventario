@@ -241,7 +241,7 @@ h3.rubro .cuenta {
 }
 .recetas-cab .ayuda { margin-bottom: 8px; }
 .recetas-cab .botones { margin-top: 0; flex-wrap: nowrap; }
-.recetas-cab #btn-recetas-cookpad { flex: 1; }
+.recetas-cab .botones .boton { flex: 1; padding-left: 8px; padding-right: 8px; }
 #buscar-ingrediente { margin-bottom: 10px; }
 .ingrediente {
   display: flex; align-items: center; gap: 10px; background: var(--tarjeta);
@@ -337,3 +337,53 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .fila-rubro input.emoji { text-align: center; padding: 10px 2px; }
 .fila-rubro .cuenta { font-size: .8rem; color: var(--suave); text-align: center; }
 .fila-rubro .quitar { border: 0; background: none; color: var(--suave); font-size: 1.1rem; height: 36px; cursor: pointer; }
+
+/* Recetas de la familia */
+.rv-notas { white-space: pre-wrap; margin: 0 0 10px; color: var(--suave); }
+.rc-lista { max-height: 50vh; overflow-y: auto; margin-bottom: 8px; }
+.rc-fila { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.rc-fila input[type=checkbox] { width: 24px; height: 24px; flex: none; accent-color: var(--primario); }
+.rc-fila input[type=text] { flex: 1; min-width: 0; padding: 10px; min-height: 42px; border: 1px solid var(--borde); border-radius: 10px; background: var(--tarjeta); color: var(--texto); font: inherit; }
+.rc-fila small { color: var(--ambar); font-size: .75rem; flex: none; }
+.segmentos { display: flex; gap: 4px; background: var(--primario-suave); border-radius: 12px; padding: 4px; margin-bottom: 10px; }
+.segmentos button {
+  flex: 1; border: 0; background: none; padding: 10px 6px; border-radius: 9px; font-weight: 600;
+  color: var(--primario); cursor: pointer; font-size: .9rem;
+}
+.segmentos button.activa { background: var(--tarjeta); box-shadow: var(--sombra); }
+.fila-busca { display: flex; gap: 8px; margin-bottom: 10px; }
+.fila-busca input { flex: 1; min-width: 0; }
+.boton.ancho { width: 100%; margin-top: 8px; }
+#filtro-receta { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#filtro-receta button { border: 0; background: none; color: inherit; font-weight: 700; cursor: pointer; padding: 4px 8px; }
+.receta {
+  display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: var(--tarjeta);
+  border: 1px solid var(--borde); border-radius: 12px; padding: 8px; margin-bottom: 8px; cursor: pointer; color: inherit; font: inherit;
+}
+.receta .mini-foto {
+  width: 64px; height: 64px; border-radius: 10px; flex: none; background: var(--primario-suave);
+  display: flex; align-items: center; justify-content: center; font-size: 1.7rem; overflow: hidden;
+}
+.receta .mini-foto img { width: 100%; height: 100%; object-fit: cover; }
+.receta .datos { flex: 1; min-width: 0; }
+.receta .datos b { display: block; overflow-wrap: anywhere; }
+.receta .datos small { color: var(--suave); font-size: .8rem; display: block; }
+.receta .coincide { color: var(--primario); font-weight: 600; }
+.receta-ver img#rv-foto { width: 100%; max-height: 40vh; object-fit: cover; border-radius: 12px; margin-bottom: 10px; }
+.rv-sub { font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--primario); margin: 14px 0 6px; }
+.rv-ingredientes { list-style: none; padding: 0; margin: 0; }
+.rv-ingredientes li { padding: 8px 4px; border-bottom: 1px dashed var(--borde); cursor: pointer; }
+.rv-ingredientes li.hecho, .rv-pasos li.hecho { text-decoration: line-through; color: var(--suave); }
+.rv-pasos { padding-left: 22px; margin: 0 0 10px; }
+.rv-pasos li { padding: 6px 2px; margin-bottom: 4px; cursor: pointer; }
+.receta-ver { overflow-wrap: anywhere; }
+dialog:has(.receta-ver), dialog#dlg-receta-form { overflow-y: auto; }
+.formulario textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 12px; border: 1px solid var(--borde); border-radius: 10px;
+  background: var(--tarjeta); color: var(--texto); font: inherit; resize: vertical;
+}
+.formulario label small { font-weight: normal; }
+.rf-foto { margin-bottom: 12px; }
+.rf-foto img { width: 100%; max-height: 200px; object-fit: cover; border-radius: 12px; margin-bottom: 6px; }
+.rf-elegir { cursor: pointer; margin: 0 !important; display: inline-flex !important; align-items: center; gap: 6px; font-size: .95rem !important; color: var(--primario) !important; }
+.fila-busca #buscar-ingrediente { margin-bottom: 0; }

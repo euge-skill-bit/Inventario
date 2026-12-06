@@ -50,6 +50,18 @@ const HOJAS = {
     cols: ['nombre', 'minimo', 'actualizado', 'usuario'],
     texto: [],
   },
+  // Recetas de la familia. `ingredientes` y `pasos` llevan un renglón por cosa.
+  recetas: {
+    nombre: 'Recetas',
+    cols: ['id', 'titulo', 'ingredientes', 'pasos', 'foto', 'creado', 'actualizado', 'usuario', 'notas'],
+    texto: ['id', 'titulo', 'ingredientes', 'pasos', 'foto', 'notas'],
+  },
+  // Fotos de las recetas, ya reducidas por la app y partidas en pedazos (una celda admite ~50.000 letras).
+  recetasFotos: {
+    nombre: 'RecetasFotos',
+    cols: ['id', 'parte', 'datos'],
+    texto: ['id', 'parte', 'datos'],
+  },
   // Registro de lo que se borra del inventario, para poder rastrear o recuperar.
   historial: {
     nombre: 'Historial',
@@ -384,6 +396,65 @@ const ACCIONES = {
     });
   },
 
+  /** Recetas de la familia (sin fotos: cada foto se pide aparte con recetaFoto). */
+  recetasListar: () => ({ recetas: listarRecetas() }),
+
+  /**
+   * Crea o edita una receta. `foto` es una imagen "data:image/..." ya reducida; si no viene
+   * se deja la que estaba, y con '' se quita.
+   */
+  recetaGuardar: (d, usuario, alias) => {
+    const titulo = texto(d.titulo, 120);
+    if (!titulo) throw new Error('Falta el título de la receta');
+    const ingredientes = texto(d.ingredientes, 8000);
+    const pasos = texto(d.pasos, 15000);
+    const notas = texto(d.notas, 3000);
+    if (!ingredientes && !pasos) throw new Error('Cargá los ingredientes o el paso a paso');
+    const cambiaFoto = typeof d.foto === 'string';
+    if (cambiaFoto && d.foto && (d.foto.indexOf('data:image/') !== 0 || d.foto.length > FOTO_MAX)) {
+      throw new Error('La foto es muy pesada o no es una imagen');
+    }
+    const ahora = ahoraIso();
+    let fila;
+    if (d.id) {
+      fila = buscarPorId('recetas', d.id);
+    } else {
+      fila = { id: 'r' + nuevoId().slice(0, 7), foto: '', creado: ahora };
+      if (d.tmpId) alias[d.tmpId] = fila.id;
+    }
+    Object.assign(fila, { titulo, ingredientes, pasos, notas, actualizado: ahora, usuario });
+    if (cambiaFoto) {
+      guardarFoto(fila.id, d.foto);
+      fila.foto = d.foto ? 'f' + nuevoId().slice(0, 7) : '';
+    }
+    escribirTexto('recetas', fila);
+    return { recetas: listarRecetas() };
+  },
+
+  recetaEliminar: (d, usuario) => {
+    const fila = buscarPorId('recetas', d.id);
+    borrarFoto(fila.id);
+    borrarFila('recetas', fila);
+    insertar('historial', { fecha: ahoraIso(), accion: 'receta borrada', usuario, detalle: fila.titulo });
+    return { recetas: listarRecetas() };
+  },
+
+  /** La foto de una receta (se pide aparte porque pesa). */
+  recetaFoto: (d) => {
+    const sh = hoja('recetasFotos');
+    const n = sh.getLastRow() - 1;
+    const id = idReal(d.id);
+    const partes = [];
+    if (n >= 1) {
+      sh.getRange(2, 1, n, 2).getValues().forEach((f, i) => {
+        if (String(f[0]) === id) partes.push({ orden: Number(f[1]), fila: i + 2 });
+      });
+    }
+    partes.sort((a, b) => a.orden - b.orden);
+    const foto = partes.map((p) => String(sh.getRange(p.fila, 3, 1, 1).getValues()[0][0])).join('');
+    return { foto };
+  },
+
   compraMarcar: (d) => {
     const fila = buscarPorId('compras', d.id);
     fila.comprado = d.comprado ? ahoraIso() : '';
@@ -401,6 +472,45 @@ const ACCIONES = {
     return estado();
   },
 };
+
+// ───────────────────────── Recetas ─────────────────────────
+
+const FOTO_PARTE = 45000;
+const FOTO_MAX = 200000;
+
+function listarRecetas() {
+  return leer('recetas').map((r) => ({
+    id: r.id, titulo: r.titulo, ingredientes: r.ingredientes, pasos: r.pasos, notas: r.notas, foto: r.foto, usuario: r.usuario,
+  }));
+}
+
+/** Escribe una fila como texto puro, para que Sheets no tome un "-2 huevos" o "=" como fórmula. */
+function escribirTexto(k, o) {
+  const sh = hoja(k);
+  const fila = o._fila || sh.getLastRow() + 1;
+  const rango = sh.getRange(fila, 1, 1, HOJAS[k].cols.length);
+  rango.setNumberFormat('@');
+  rango.setValues([aFila(k, o)]);
+}
+
+function borrarFoto(id) {
+  const sh = hoja('recetasFotos');
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return;
+  const ids = sh.getRange(2, 1, n, 1).getValues();
+  for (let i = n - 1; i >= 0; i--) if (String(ids[i][0]) === id) sh.deleteRow(i + 2);
+}
+
+function guardarFoto(id, datos) {
+  borrarFoto(id);
+  if (!datos) return;
+  const sh = hoja('recetasFotos');
+  const filas = [];
+  for (let i = 0, p = 0; i < datos.length; i += FOTO_PARTE, p++) filas.push([id, p, datos.slice(i, i + FOTO_PARTE)]);
+  const rango = sh.getRange(sh.getLastRow() + 1, 1, filas.length, 3);
+  rango.setNumberFormat('@');
+  rango.setValues(filas);
+}
 
 /** Suma a un lote igual (mismo producto, vencimiento, lugar y peso) o crea uno nuevo. */
 function agregarLote(item, usuario) {
@@ -642,7 +752,7 @@ function estado() {
     rubros: Object.fromEntries(leerRubros()),
     categorias: leer('categorias').map((r) => ({ nombre: r.nombre, emoji: r.emoji })),
     // La app usa este número para saber qué funciones tiene el script publicado.
-    version: 6,
+    version: 7,
   };
 }
 
