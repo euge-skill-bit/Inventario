@@ -33,10 +33,21 @@
 
     <!-- COMPRAS -->
     <section id="vista-compras" class="vista" hidden>
-      <form id="form-compra" class="fila-form">
+      <form id="form-compra" class="form-compra">
         <input name="nombre" placeholder="Agregar a la lista…" autocomplete="off" required>
-        <button class="boton">Agregar</button>
+        <div class="fila-form">
+          <select name="categoria" aria-label="Rubro"></select>
+          <button class="boton">Agregar</button>
+        </div>
       </form>
+      <div class="barra-orden">
+        <select id="modo-orden" aria-label="Orden de los rubros">
+          <option value="manual">Mi orden</option>
+          <option value="cantidad">Más productos primero</option>
+        </select>
+        <button id="btn-ordenar" class="boton secundario chico">⇅ Ordenar</button>
+        <button id="btn-pegar-keep" class="boton secundario chico">Pegar de Keep</button>
+      </div>
       <div id="lista-compras"></div>
       <div class="acciones-compras">
         <button id="btn-compartir" class="boton secundario">Compartir lista</button>
@@ -115,7 +126,17 @@
             <li>En el producto podés cambiar <b>Pasar a compras cuando queden</b> (por ejemplo, 2 para la yerba, o 0 para la sal, que entra recién cuando se termina).</li>
             <li>Al cargar más de lo que estaba en la lista, se tacha solo. <b>→ Almacén</b> carga lo comprado.</li>
             <li><b>⟳</b> (arriba) actualiza y revisa todo el almacén.</li>
-            <li><b>Compartir lista</b> la manda por WhatsApp, Keep, etc.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>🗂️ Rubros de la lista (como en Keep)</summary>
+          <ul>
+            <li>La lista se agrupa por rubro: Farmacia, Almacén, Ferretería… Al agregar algo, elegís el rubro abajo del nombre.</li>
+            <li>Tocá un producto de la lista para <b>cambiarle el rubro</b>. La app lo recuerda para la próxima vez.</li>
+            <li>Lo que entra solo desde el almacén va según dónde se guarda: Heladera → Refrigerados, Freezer → Congelados, Alacena → Almacén.</li>
+            <li><b>⇅ Ordenar</b>: mové los rubros con ↑ ↓ según lo que más te urja. O elegí <b>Más productos primero</b>. El orden queda guardado en tu celular.</li>
+            <li><b>Pegar de Keep</b>: copiá tu nota de Keep y pegala. Se cargan todos los productos en sus rubros y con tu mismo orden. Los repetidos se saltean.</li>
+            <li><b>Compartir lista</b> la manda agrupada con los mismos títulos, lista para pegar en Keep o WhatsApp.</li>
           </ul>
         </details>
         <details>
@@ -244,6 +265,33 @@
         <button type="submit" class="boton">Guardar</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Elegir rubro de un producto de la lista de compras -->
+  <dialog id="dlg-rubro">
+    <div class="formulario">
+      <h2>¿En qué rubro va?</h2>
+      <p id="rubro-producto" class="ayuda"></p>
+      <div id="opciones-rubro" class="opciones-rubro"></div>
+      <div class="botones columna">
+        <button class="boton texto" data-cerrar>Cancelar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Pegar la lista de Google Keep -->
+  <dialog id="dlg-keep">
+    <div class="formulario">
+      <h2>Pegar lista de Keep</h2>
+      <p class="ayuda">En Keep, abrí la nota, seleccioná todo y copiá. Pegalo acá: los títulos en mayúscula (FARMACIA, ALMACÉN…) se usan como rubros, y su orden queda como tu orden.</p>
+      <textarea id="texto-keep" rows="9" placeholder="FARMACIA 😷&#10;Pasta dental&#10;&#10;ALMACÉN 🧂🍪🥫&#10;Ketchup"></textarea>
+      <p id="resumen-keep" class="ayuda"></p>
+      <div class="botones">
+        <span class="espacio"></span>
+        <button class="boton secundario" data-cerrar>Cancelar</button>
+        <button id="btn-importar-keep" class="boton">Cargar</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Resultado de escaneo -->

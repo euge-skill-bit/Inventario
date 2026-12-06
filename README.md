@@ -23,6 +23,7 @@ dev/           → servidor de prueba local (simula la planilla, no hace falta G
 - **Lista de compras automática**: cuando de un producto quedan **1 o menos** (o su mínimo propio), pasa a la lista.
   Para esto los productos se agrupan **por nombre**: "Leche entera" de dos marcas cuenta como uno solo.
   Cuando cargás más que el mínimo, se tacha solo.
+- **Rubros en la lista de compras** (como en Google Keep: Farmacia, Almacén, Ferretería…), con orden propio en cada celular, "Pegar de Keep" para importar la nota y "Compartir" con el mismo formato (hoja *Rubros*).
 - **Mínimo por producto**: en el formulario, "Pasar a compras cuando queden" (hoja *Minimos*).
 - **Sin conexión**: los cambios se guardan en el celular y se envían solos al volver internet.
 - **Historial**: cada producto que se borra queda anotado en la hoja *Historial* (qué, quién y cuándo).

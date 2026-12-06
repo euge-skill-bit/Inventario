@@ -192,6 +192,52 @@ input:focus, select:focus { outline: 2px solid var(--primario); outline-offset: 
 .producto-cab .mas { border: 0; background: var(--primario-suave); color: var(--primario); border-radius: 50%; width: 28px; height: 28px; font-size: 1.1rem; line-height: 1; cursor: pointer; flex: none; align-self: center; }
 .ayuda-campo { display: block; font-size: .75rem; margin-top: 2px; }
 
+/* Compras por rubro */
+.form-compra { margin-bottom: 8px; }
+.form-compra > input { width: 100%; margin-bottom: 8px; }
+.form-compra .fila-form { margin-bottom: 0; }
+.form-compra select {
+  flex: 1; min-width: 0; padding: 12px 8px; border: 1px solid var(--borde); border-radius: 10px;
+  background: var(--tarjeta); min-height: 46px;
+}
+.barra-orden { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.barra-orden select {
+  flex: 1; min-width: 0; padding: 8px; border: 1px solid var(--borde); border-radius: 10px;
+  background: var(--tarjeta); min-height: 38px; font-size: .9rem;
+}
+.boton.chico { padding: 8px 10px; min-height: 38px; font-size: .85rem; white-space: nowrap; }
+h3.rubro {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: .85rem; letter-spacing: .03em; color: var(--primario); margin: 16px 2px 6px;
+}
+h3.rubro small { font-weight: normal; color: var(--suave); letter-spacing: 0; }
+h3.rubro .cuenta {
+  display: inline-block; margin-left: 6px; background: var(--primario-suave); color: var(--primario);
+  border-radius: 99px; padding: 0 7px; font-weight: 700;
+}
+.mover { display: flex; gap: 6px; flex: none; }
+.mover button {
+  width: 40px; height: 36px; border-radius: 10px; border: 1px solid var(--borde);
+  background: var(--tarjeta); color: var(--primario); font-size: 1.1rem; cursor: pointer;
+}
+.mover button:disabled { opacity: .3; }
+.aviso-script, .aviso-orden {
+  font-size: .85rem; padding: 8px 12px; border-radius: 10px; margin: 6px 0;
+  background: var(--ambar-suave); color: var(--ambar);
+}
+.aviso-orden { background: var(--primario-suave); color: var(--primario); }
+.compra .nombre[data-rubro-de] { cursor: pointer; }
+.opciones-rubro { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 55vh; overflow-y: auto; }
+.opcion-rubro {
+  border: 1px solid var(--borde); background: var(--tarjeta); border-radius: 10px; padding: 10px 6px;
+  font-size: .78rem; font-weight: 600; cursor: pointer; text-align: center;
+}
+.opcion-rubro.actual { border-color: var(--primario); background: var(--primario-suave); color: var(--primario); }
+#texto-keep {
+  width: 100%; padding: 10px; border: 1px solid var(--borde); border-radius: 10px;
+  background: var(--tarjeta); color: var(--texto); font: inherit; font-size: .9rem; resize: vertical;
+}
+
 /* Recetas */
 .recetas-cab {
   position: sticky; top: 64px; z-index: 4; background: var(--fondo);

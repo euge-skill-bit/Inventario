@@ -29,8 +29,14 @@ const HOJAS = {
   },
   compras: {
     nombre: 'Compras',
-    cols: ['id', 'ean', 'nombre', 'cantidad', 'agregado', 'comprado', 'origen', 'usuario'],
+    cols: ['id', 'ean', 'nombre', 'cantidad', 'agregado', 'comprado', 'origen', 'usuario', 'categoria'],
     texto: ['id', 'ean'],
+  },
+  // Rubro de la lista de compras que se recuerda por nombre de producto (Farmacia, Almacén…).
+  rubros: {
+    nombre: 'Rubros',
+    cols: ['nombre', 'categoria', 'actualizado', 'usuario'],
+    texto: [],
   },
   // Mínimo propio por nombre de producto (si no hay, se usa CONFIG.UMBRAL_COMPRA).
   minimos: {
@@ -285,16 +291,55 @@ const ACCIONES = {
   },
 
   compraAgregar: (d, usuario, alias) => {
-    const nombre = texto(d.nombre, 80);
+    const nombre = texto(d.nombre, 200);
     if (!nombre) throw new Error('Falta el nombre');
+    const categoria = texto(d.categoria, 30);
+    if (categoria) guardarRubros([{ nombre, categoria }], usuario);
     const id = nuevoId();
     if (d.tmpId) alias[d.tmpId] = id;
     insertar('compras', {
       id, ean: limpiarEan(d.ean) || '', nombre,
       cantidad: Math.max(1, Math.round(num(d.cantidad) || 1)),
       agregado: ahoraIso(), comprado: '', origen: 'manual', usuario,
+      categoria: categoria || rubroDe({ nombre }),
     });
     return estado();
+  },
+
+  /** Cambia el rubro de un producto de la lista; se recuerda para la próxima vez. */
+  compraCategoria: (d, usuario) => {
+    const fila = buscarPorId('compras', d.id);
+    fila.categoria = texto(d.categoria, 30);
+    escribir('compras', fila);
+    guardarRubros([{ nombre: fila.nombre, categoria: fila.categoria }], usuario);
+    return estado();
+  },
+
+  /** Carga varios productos de una vez (por ejemplo, una lista pegada desde Google Keep). */
+  compraImportar: (d, usuario, alias) => {
+    const items = (Array.isArray(d.items) ? d.items : []).slice(0, 300);
+    const pendientes = new Set(leer('compras').filter((c) => !c.comprado).map(claveCompra));
+    const rubros = [];
+    let cargados = 0;
+    items.forEach((it) => {
+      const nombre = texto(it.nombre, 200);
+      const categoria = texto(it.categoria, 30);
+      const clave = claveCompra({ nombre });
+      if (!nombre || pendientes.has(clave)) return; // ya estaba en la lista
+      pendientes.add(clave);
+      const id = nuevoId();
+      if (it.tmpId) alias[it.tmpId] = id;
+      insertar('compras', {
+        id, ean: '', nombre, cantidad: 1, agregado: ahoraIso(), comprado: '',
+        origen: 'importado', usuario, categoria: categoria || rubroDe({ nombre }),
+      });
+      if (categoria) rubros.push({ nombre, categoria });
+      cargados++;
+    });
+    guardarRubros(rubros, usuario);
+    return Object.assign(estado(), {
+      mensaje: cargados + ' producto(s) cargados en la lista' + (items.length > cargados ? ' (los repetidos se saltearon)' : ''),
+    });
   },
 
   compraMarcar: (d) => {
@@ -397,6 +442,43 @@ function revisarCompra(item, usuario) {
   insertar('compras', {
     id: nuevoId(), ean: '', nombre: item.nombre, cantidad: 1,
     agregado: ahoraIso(), comprado: '', origen: total > 0 ? 'queda ' + total : 'se terminó', usuario,
+    categoria: rubroDe(item),
+  });
+}
+
+// ───────────────────────── Rubros de la lista de compras ─────────────────────────
+
+function leerRubros() {
+  const m = new Map();
+  leer('rubros').forEach((r) => { if (r.categoria) m.set(claveCompra(r), r.categoria); });
+  return m;
+}
+
+/** Rubro recordado para ese nombre; si no hay, se deduce de dónde se guarda en la casa. */
+function rubroDe(item, rubros) {
+  const recordado = (rubros || leerRubros()).get(claveCompra(item));
+  if (recordado) return recordado;
+  return { Heladera: 'Refrigerados', Freezer: 'Congelados', Alacena: 'Almacén' }[item.ubicacion] || '';
+}
+
+/** Recuerda el rubro de cada nombre (lee y escribe la hoja una sola vez). */
+function guardarRubros(lista, usuario) {
+  if (!lista.length) return;
+  const existentes = leer('rubros');
+  const porClave = new Map(existentes.map((r) => [claveCompra(r), r]));
+  lista.forEach(({ nombre, categoria }) => {
+    const clave = claveCompra({ nombre });
+    if (!clave) return;
+    const r = porClave.get(clave);
+    if (r) {
+      if (r.categoria === categoria) return;
+      Object.assign(r, { categoria, actualizado: ahoraIso(), usuario });
+      escribir('rubros', r);
+    } else {
+      const nuevo = { nombre: texto(nombre, 200), categoria, actualizado: ahoraIso(), usuario };
+      insertar('rubros', nuevo);
+      porClave.set(clave, nuevo);
+    }
   });
 }
 
@@ -418,6 +500,7 @@ function tacharDeCompras(item, usuario) {
 /** Revisa todo el inventario y suma a la lista lo que esté en su mínimo o menos. Devuelve cuántos agregó. */
 function sincronizarCompras(usuario) {
   const minimos = leerMinimos();
+  const rubros = leerRubros();
   const totales = new Map();
   leer('inventario').forEach((r) => {
     const k = claveCompra(r);
@@ -432,6 +515,7 @@ function sincronizarCompras(usuario) {
     insertar('compras', {
       id: nuevoId(), ean: '', nombre: t.item.nombre, cantidad: 1,
       agregado: ahoraIso(), comprado: '', origen: 'queda ' + t.total, usuario,
+      categoria: rubroDe(t.item, rubros),
     });
     agregados++;
   });
@@ -513,8 +597,9 @@ function estado() {
     compras: leer('compras').map(limpiar),
     umbral: CONFIG.UMBRAL_COMPRA,
     minimos: Object.fromEntries(leerMinimos()),
+    rubros: Object.fromEntries(leerRubros()),
     // La app usa este número para saber qué funciones tiene el script publicado.
-    version: 4,
+    version: 5,
   };
 }
 
