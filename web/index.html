@@ -65,8 +65,17 @@
       <!-- Recetas de la familia -->
       <div id="sub-flia">
         <div class="fila-busca">
-          <input id="buscar-receta" type="search" placeholder="Buscar por nombre o ingrediente…" autocomplete="off">
+          <input id="buscar-receta" type="search" placeholder="Buscar receta…" autocomplete="off">
           <button id="btn-nueva-receta" class="boton">＋ Nueva</button>
+        </div>
+        <div id="chips-receta" class="chips"></div>
+        <div class="barra-orden orden-receta">
+          <select id="orden-receta" aria-label="Orden de las recetas">
+            <option value="az">Orden: A–Z</option>
+            <option value="fav">Favoritas primero</option>
+            <option value="nuevas">Más nuevas primero</option>
+            <option value="cat">Por categoría</option>
+          </select>
         </div>
         <div id="filtro-receta" class="aviso-orden" hidden></div>
         <p id="aviso-receta-script" class="aviso-script" hidden>Para guardar recetas hay que actualizar el script (ver Ajustes → Para quien administra).</p>
@@ -297,6 +306,7 @@
     <div class="formulario receta-ver">
       <img id="rv-foto" alt="" hidden>
       <h2 id="rv-titulo"></h2>
+      <p id="rv-categoria" class="rv-categoria" hidden></p>
       <p id="rv-autor" class="ayuda"></p>
       <h3 class="rv-sub">Ingredientes</h3>
       <ul id="rv-ingredientes" class="rv-ingredientes"></ul>
@@ -308,6 +318,7 @@
       </div>
       <button type="button" id="rv-compras" class="boton secundario ancho">🛒 Pasar ingredientes a compras</button>
       <div class="botones">
+        <button type="button" id="rv-fav" class="boton secundario">☆ Favorita</button>
         <button type="button" id="rv-compartir" class="boton secundario">Compartir</button>
         <button type="button" id="rv-editar" class="boton secundario">✏️ Editar</button>
         <span class="espacio"></span>
@@ -337,6 +348,10 @@
       <input type="hidden" name="id">
       <label>Título
         <input name="titulo" required maxlength="120" autocomplete="off" placeholder="Ej: Milanesas de berenjena">
+      </label>
+      <label>Categoría <small>(opcional)</small>
+        <input name="categoria" list="cats-receta" maxlength="30" autocomplete="off" placeholder="Ej: Postres">
+        <datalist id="cats-receta"></datalist>
       </label>
       <div class="rf-foto">
         <img id="rf-previa" alt="" hidden>

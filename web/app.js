@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -45,10 +45,10 @@ function guardarLS(k, v) {
 
 const LS_COLA = 'inv.cola';
 const ESCRITURAS = new Set(['agregar', 'actualizar', 'sumar', 'consumir', 'eliminar', 'minimo',
-  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar', 'compraCategoria', 'compraImportar', 'categoriasGuardar', 'recetaGuardar', 'recetaEliminar']);
-const OPS_RECETA = new Set(['recetaGuardar', 'recetaEliminar']);
+  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar', 'compraCategoria', 'compraImportar', 'categoriasGuardar', 'recetaGuardar', 'recetaEliminar', 'recetaFavorita']);
+const OPS_RECETA = new Set(['recetaGuardar', 'recetaEliminar', 'recetaFavorita']);
 // Estas se muestran antes de que responda la planilla, para que se sientan instantáneas.
-const OPTIMISTAS = new Set(['sumar', 'compraMarcar']);
+const OPTIMISTAS = new Set(['sumar', 'compraMarcar', 'recetaFavorita']);
 
 class ErrorRed extends Error {}
 
@@ -327,15 +327,19 @@ function aplicarLocal(accion, d) {
     // Se puede repetir sin duplicar: se busca por id (o por el id temporal de una receta nueva).
     const id = d.id || d.tmpId;
     let r = app.recetasFlia.find((x) => x.id === id);
-    if (!r) { r = { id, foto: '', usuario: config.nombre || '' }; app.recetasFlia.push(r); }
+    if (!r) { r = { id, foto: '', favorita: '', creado: new Date().toISOString(), usuario: config.nombre || '' }; app.recetasFlia.push(r); }
     r.titulo = d.titulo;
     r.ingredientes = d.ingredientes || '';
     r.pasos = d.pasos || '';
     r.notas = d.notas || '';
+    r.categoria = d.categoria || '';
     if (typeof d.foto === 'string') {
       r.foto = d.foto ? 'local-' + d.foto.length : '';
       if (d.foto) fotosMem.set(r.id + ':' + r.foto, d.foto);
     }
+  } else if (accion === 'recetaFavorita') {
+    const r = app.recetasFlia.find((x) => x.id === d.id);
+    if (r) r.favorita = d.favorita ? 'sí' : '';
   } else if (accion === 'recetaEliminar') {
     app.recetasFlia = app.recetasFlia.filter((x) => x.id !== d.id);
   } else if (accion === 'compraCategoria') {
@@ -999,7 +1003,30 @@ function buscarRecetas() {
 
 const CACHE_FOTOS = 'almacen-fotos';
 const fotosMem = new Map();
-const flia = { sub: 'flia', filtro: '', con: [], editando: '', foto: undefined, viendo: '' };
+const LS_ORDEN_RECETAS = 'inv.ordenRecetas';
+const CATEGORIAS_BASE = ['Postres', 'Pastas', 'Carnes', 'Pollo', 'Verduras', 'Sopas', 'Tortas', 'Panificados', 'Ensaladas', 'Salsas'];
+const flia = { sub: 'flia', filtro: '', con: [], cat: '', orden: leerLS(LS_ORDEN_RECETAS, 'az'), editando: '', foto: undefined, viendo: '' };
+
+const claveCat = (c) => sinAcentos(c).trim();
+
+/** Categorías en uso (sin repetir mayúsculas ni acentos), con cuántas recetas tiene cada una. */
+function categoriasUsadas() {
+  const m = new Map();
+  for (const r of app.recetasFlia) {
+    const k = claveCat(r.categoria || '');
+    if (!k) continue;
+    const g = m.get(k) || { clave: k, nombre: r.categoria.trim(), n: 0 };
+    g.n++;
+    m.set(k, g);
+  }
+  return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+function exigeScript(v) {
+  if ((app.versionApi || 1) >= v) return true;
+  toast('Primero hay que actualizar el script (ver Ajustes)', true);
+  return false;
+}
 
 function aplicarRecetas(lista) {
   app.recetasFlia = lista || [];
@@ -1073,14 +1100,42 @@ function lineas(texto) {
 
 function recetasFiltradas() {
   const q = sinAcentos(flia.filtro).split(/\s+/).filter(Boolean);
-  let lista = app.recetasFlia.map((r) => ({ r, texto: sinAcentos(r.titulo + ' ' + r.ingredientes + ' ' + (r.notas || '')), coin: [] }));
+  let lista = app.recetasFlia.map((r) => ({ r, texto: sinAcentos(r.titulo + ' ' + r.ingredientes + ' ' + (r.notas || '') + ' ' + (r.categoria || '')), coin: [] }));
   if (q.length) lista = lista.filter((x) => q.every((w) => x.texto.includes(w)));
+  if (flia.cat === '★') lista = lista.filter((x) => x.r.favorita);
+  else if (flia.cat) lista = lista.filter((x) => claveCat(x.r.categoria || '') === flia.cat);
+  const az = (a, b) => a.r.titulo.localeCompare(b.r.titulo);
   if (flia.con.length) {
     for (const x of lista) x.coin = flia.con.filter((n) => { const k = palabraClave(n); return k && x.texto.includes(k); });
     lista = lista.filter((x) => x.coin.length);
-    return lista.sort((a, b) => b.coin.length - a.coin.length || a.r.titulo.localeCompare(b.r.titulo));
+    return lista.sort((a, b) => b.coin.length - a.coin.length || az(a, b));
   }
-  return lista.sort((a, b) => a.r.titulo.localeCompare(b.r.titulo));
+  const fav = (x) => (x.r.favorita ? 0 : 1);
+  if (flia.orden === 'fav') return lista.sort((a, b) => fav(a) - fav(b) || az(a, b));
+  if (flia.orden === 'nuevas') return lista.sort((a, b) => String(b.r.creado || '').localeCompare(String(a.r.creado || '')) || az(a, b));
+  if (flia.orden === 'cat') {
+    return lista.sort((a, b) => {
+      const ca = claveCat(a.r.categoria || '') || '￿';
+      const cb = claveCat(b.r.categoria || '') || '￿';
+      return ca.localeCompare(cb) || az(a, b);
+    });
+  }
+  return lista.sort(az);
+}
+
+function renderChipsReceta() {
+  const cats = categoriasUsadas();
+  const favs = app.recetasFlia.filter((r) => r.favorita).length;
+  if (flia.cat && flia.cat !== '★' && !cats.some((c) => c.clave === flia.cat)) flia.cat = '';
+  if (flia.cat === '★' && !favs) flia.cat = '';
+  const chips = [['', 'Todas ' + app.recetasFlia.length]];
+  if (favs) chips.push(['★', '★ Favoritas ' + favs]);
+  for (const c of cats) chips.push([c.clave, `${c.nombre} ${c.n}`]);
+  // Con una sola categoría y sin favoritas, los filtros no aportan nada.
+  $('#chips-receta').innerHTML = chips.length > 1
+    ? chips.map(([k, t]) => `<button class="chip ${flia.cat === k ? 'activa' : ''}" data-cat="${esc(k)}">${esc(t)}</button>`).join('')
+    : '';
+  $('#orden-receta').value = flia.orden;
 }
 
 function renderFlia() {
@@ -1088,6 +1143,7 @@ function renderFlia() {
   $('#sub-flia').hidden = flia.sub !== 'flia';
   $('#sub-ideas').hidden = flia.sub !== 'ideas';
   $('#aviso-receta-script').hidden = !app.recetasSinScript;
+  renderChipsReceta();
   const f = $('#filtro-receta');
   f.hidden = !flia.con.length;
   if (flia.con.length) {
@@ -1108,13 +1164,29 @@ function renderFlia() {
   }
   cont.innerHTML = lista.map(({ r, coin }) => {
     const n = lineas(r.ingredientes).length;
-    const detalle = coin.length ? `<span class="coincide">Usa ${esc(coin.join(', '))}</span>` : `${n} ${n === 1 ? 'ingrediente' : 'ingredientes'}`;
-    return `<button class="receta" data-receta="${esc(r.id)}">
-      <span class="mini-foto" ${r.foto ? `data-foto="${esc(r.id)}"` : ''}>🍽️</span>
-      <span class="datos"><b>${esc(r.titulo)}</b><small>${detalle}${r.usuario ? ' · ' + esc(r.usuario) : ''}</small></span>
-    </button>`;
+    const detalle = coin.length ? `<span class="coincide">Usa ${esc(coin.join(', '))}</span>`
+      : [r.categoria ? esc(r.categoria) : '', `${n} ${n === 1 ? 'ingrediente' : 'ingredientes'}`].filter(Boolean).join(' · ');
+    return `<div class="receta-fila">
+      <button class="receta" data-receta="${esc(r.id)}">
+        <span class="mini-foto" ${r.foto ? `data-foto="${esc(r.id)}"` : ''}>🍽️</span>
+        <span class="datos"><b>${esc(r.titulo)}</b><small>${detalle}${r.usuario ? ' · ' + esc(r.usuario) : ''}</small></span>
+      </button>
+      <button class="estrella ${r.favorita ? 'si' : ''}" data-fav="${esc(r.id)}" aria-label="${r.favorita ? 'Quitar de favoritas' : 'Marcar como favorita'}">${r.favorita ? '★' : '☆'}</button>
+    </div>`;
   }).join('');
   cargarFotosVisibles();
+}
+
+async function alternarFavorita(id) {
+  const r = app.recetasFlia.find((x) => x.id === id);
+  if (!r || !exigeScript(8)) return;
+  await hacer('recetaFavorita', { id, favorita: !r.favorita }, null, true);
+  mostrarFavDetalle();
+}
+
+function mostrarFavDetalle() {
+  const r = app.recetasFlia.find((x) => x.id === flia.viendo);
+  $('#rv-fav').textContent = r && r.favorita ? '★ Favorita' : '☆ Favorita';
 }
 
 async function abrirReceta(id) {
@@ -1125,6 +1197,9 @@ async function abrirReceta(id) {
   $('#rv-autor').textContent = r.usuario ? 'Cargada por ' + r.usuario : '';
   $('#rv-ingredientes').innerHTML = lineas(r.ingredientes).map((l) => `<li>${esc(l)}</li>`).join('') || '<li>—</li>';
   $('#rv-pasos').innerHTML = lineas(r.pasos).map((l) => `<li>${esc(l)}</li>`).join('') || '<li>—</li>';
+  $('#rv-categoria').textContent = r.categoria || '';
+  $('#rv-categoria').hidden = !r.categoria;
+  mostrarFavDetalle();
   $('#rv-notas').textContent = r.notas || '';
   $('#rv-notas-caja').hidden = !r.notas;
   const img = $('#rv-foto');
@@ -1149,6 +1224,10 @@ async function abrirFormReceta(r) {
   f.ingredientes.value = r ? lineas(r.ingredientes).join('\n') : '';
   f.pasos.value = r ? lineas(r.pasos).join('\n') : '';
   f.notas.value = r ? r.notas || '' : '';
+  f.categoria.value = r ? r.categoria || '' : '';
+  const usadas = categoriasUsadas().map((c) => c.nombre);
+  const base = CATEGORIAS_BASE.filter((c) => !usadas.some((u) => claveCat(u) === claveCat(c)));
+  $('#cats-receta').innerHTML = [...usadas, ...base].map((c) => `<option value="${esc(c)}">`).join('');
   $('#rf-eliminar').hidden = !r;
   mostrarFotoForm(null);
   $('#dlg-receta-form').showModal();
@@ -1193,9 +1272,9 @@ async function reducirFoto(archivo) {
 
 async function guardarReceta(ev) {
   ev.preventDefault();
-  if ((app.versionApi || 1) < 7) { toast('Primero hay que actualizar el script (ver Ajustes)', true); return; }
+  if (!exigeScript(8)) return;
   const f = $('#form-receta');
-  const datos = { titulo: f.titulo.value.trim(), ingredientes: f.ingredientes.value.trim(), pasos: f.pasos.value.trim(), notas: f.notas.value.trim() };
+  const datos = { titulo: f.titulo.value.trim(), ingredientes: f.ingredientes.value.trim(), pasos: f.pasos.value.trim(), notas: f.notas.value.trim(), categoria: f.categoria.value.trim() };
   if (!datos.titulo) { toast('Falta el título', true); return; }
   if (!datos.ingredientes && !datos.pasos) { toast('Cargá los ingredientes o el paso a paso', true); return; }
   if (flia.editando) datos.id = flia.editando;
@@ -1245,9 +1324,21 @@ function conectarRecetasFlia() {
     if (e.target.closest('#btn-quitar-filtro')) { flia.con = []; renderFlia(); }
   });
   $('#lista-flia').addEventListener('click', (e) => {
+    const fav = e.target.closest('[data-fav]');
+    if (fav) { alternarFavorita(fav.dataset.fav); return; }
     const b = e.target.closest('[data-receta]');
     if (b) abrirReceta(b.dataset.receta);
   });
+  $('#chips-receta').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-cat]');
+    if (c) { flia.cat = c.dataset.cat; renderFlia(); }
+  });
+  $('#orden-receta').addEventListener('change', (e) => {
+    flia.orden = e.target.value;
+    guardarLS(LS_ORDEN_RECETAS, flia.orden);
+    renderFlia();
+  });
+  $('#rv-fav').addEventListener('click', () => alternarFavorita(flia.viendo));
   $('#btn-recetas-flia').addEventListener('click', () => {
     flia.con = terminosReceta();
     flia.filtro = '';

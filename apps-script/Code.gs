@@ -53,8 +53,8 @@ const HOJAS = {
   // Recetas de la familia. `ingredientes` y `pasos` llevan un renglón por cosa.
   recetas: {
     nombre: 'Recetas',
-    cols: ['id', 'titulo', 'ingredientes', 'pasos', 'foto', 'creado', 'actualizado', 'usuario', 'notas'],
-    texto: ['id', 'titulo', 'ingredientes', 'pasos', 'foto', 'notas'],
+    cols: ['id', 'titulo', 'ingredientes', 'pasos', 'foto', 'creado', 'actualizado', 'usuario', 'notas', 'categoria', 'favorita'],
+    texto: ['id', 'titulo', 'ingredientes', 'pasos', 'foto', 'notas', 'categoria', 'favorita'],
   },
   // Fotos de las recetas, ya reducidas por la app y partidas en pedazos (una celda admite ~50.000 letras).
   recetasFotos: {
@@ -409,6 +409,7 @@ const ACCIONES = {
     const ingredientes = texto(d.ingredientes, 8000);
     const pasos = texto(d.pasos, 15000);
     const notas = texto(d.notas, 3000);
+    const categoria = texto(d.categoria, 30);
     if (!ingredientes && !pasos) throw new Error('Cargá los ingredientes o el paso a paso');
     const cambiaFoto = typeof d.foto === 'string';
     if (cambiaFoto && d.foto && (d.foto.indexOf('data:image/') !== 0 || d.foto.length > FOTO_MAX)) {
@@ -422,11 +423,19 @@ const ACCIONES = {
       fila = { id: 'r' + nuevoId().slice(0, 7), foto: '', creado: ahora };
       if (d.tmpId) alias[d.tmpId] = fila.id;
     }
-    Object.assign(fila, { titulo, ingredientes, pasos, notas, actualizado: ahora, usuario });
+    Object.assign(fila, { titulo, ingredientes, pasos, notas, categoria, actualizado: ahora, usuario });
     if (cambiaFoto) {
       guardarFoto(fila.id, d.foto);
       fila.foto = d.foto ? 'f' + nuevoId().slice(0, 7) : '';
     }
+    escribirTexto('recetas', fila);
+    return { recetas: listarRecetas() };
+  },
+
+  /** Marca o desmarca una receta como favorita (estrella), sin tocar nada más. */
+  recetaFavorita: (d) => {
+    const fila = buscarPorId('recetas', d.id);
+    fila.favorita = d.favorita ? 'sí' : '';
     escribirTexto('recetas', fila);
     return { recetas: listarRecetas() };
   },
@@ -481,6 +490,7 @@ const FOTO_MAX = 200000;
 function listarRecetas() {
   return leer('recetas').map((r) => ({
     id: r.id, titulo: r.titulo, ingredientes: r.ingredientes, pasos: r.pasos, notas: r.notas, foto: r.foto, usuario: r.usuario,
+    categoria: r.categoria, favorita: r.favorita, creado: r.creado,
   }));
 }
 
@@ -752,7 +762,7 @@ function estado() {
     rubros: Object.fromEntries(leerRubros()),
     categorias: leer('categorias').map((r) => ({ nombre: r.nombre, emoji: r.emoji })),
     // La app usa este número para saber qué funciones tiene el script publicado.
-    version: 7,
+    version: 8,
   };
 }
 
