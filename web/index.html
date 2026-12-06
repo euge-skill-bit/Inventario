@@ -46,7 +46,7 @@
           <option value="cantidad">Más productos primero</option>
         </select>
         <button id="btn-ordenar" class="boton secundario chico">⇅ Ordenar</button>
-        <button id="btn-pegar-keep" class="boton secundario chico">Pegar de Keep</button>
+        <button id="btn-editar-rubros" class="boton secundario chico">✏️ Rubros</button>
       </div>
       <div id="lista-compras"></div>
       <div class="acciones-compras">
@@ -135,7 +135,9 @@
             <li>Tocá un producto de la lista para <b>cambiarle el rubro</b>. La app lo recuerda para la próxima vez.</li>
             <li>Lo que entra solo desde el almacén va según dónde se guarda: Heladera → Refrigerados, Freezer → Congelados, Alacena → Almacén.</li>
             <li><b>⇅ Ordenar</b>: mové los rubros con ↑ ↓ según lo que más te urja. O elegí <b>Más productos primero</b>. El orden queda guardado en tu celular.</li>
-            <li><b>Pegar de Keep</b>: copiá tu nota de Keep y pegala. Se cargan todos los productos en sus rubros y con tu mismo orden. Los repetidos se saltean.</li>
+            <li>En la lista solo aparecen los rubros que tienen algo para comprar; todos están siempre para elegir al agregar.</li>
+            <li><b>✏️ Rubros</b>: agregá rubros nuevos, cambiales el nombre o los emojis, o quitá los que no uses. Se comparten con la familia. Si quitás uno con productos, quedan "sin rubro" para reubicarlos.</li>
+            <li>Dentro de ✏️ Rubros, <b>Pegar lista de Keep</b> carga tu nota de Keep con sus rubros y su orden (los títulos que no existan se crean solos). Los repetidos se saltean.</li>
             <li><b>Compartir lista</b> la manda agrupada con los mismos títulos, lista para pegar en Keep o WhatsApp.</li>
           </ul>
         </details>
@@ -275,6 +277,23 @@
       <div id="opciones-rubro" class="opciones-rubro"></div>
       <div class="botones columna">
         <button class="boton texto" data-cerrar>Cancelar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Agregar, renombrar o quitar rubros -->
+  <dialog id="dlg-rubros">
+    <div class="formulario">
+      <h2>Rubros de la lista</h2>
+      <p class="ayuda">Cambiá el nombre o los emojis, agregá rubros nuevos o quitá los que no uses. Se comparten con toda la familia.</p>
+      <div class="cab-rubros"><span>Emoji</span><span>Nombre</span><span>Cosas</span></div>
+      <div id="editor-rubros" class="editor-rubros"></div>
+      <button type="button" id="btn-nuevo-rubro" class="boton texto otro-vto">+ Agregar rubro</button>
+      <button type="button" id="btn-pegar-keep" class="boton texto pegar-keep">📋 Pegar lista de Keep</button>
+      <div class="botones">
+        <span class="espacio"></span>
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="button" id="btn-guardar-rubros" class="boton">Guardar</button>
       </div>
     </div>
   </dialog>

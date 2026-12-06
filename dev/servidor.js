@@ -59,6 +59,10 @@ class Hoja {
       },
       setFontWeight() { return this; },
       setNumberFormat() { return this; },
+      clearContent() {
+        for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (h.filas[r - 1 + i]) h.filas[r - 1 + i][c - 1 + j] = '';
+        return this;
+      },
     };
   }
 }

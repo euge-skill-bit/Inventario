@@ -328,3 +328,17 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .opcion b { font-size: 1.05rem; color: var(--primario); }
 .opcion span { font-size: .8rem; color: var(--suave); }
 .opcion:active { background: var(--primario-suave); border-color: var(--primario); }
+
+/* Editor de rubros */
+.cab-rubros, .fila-rubro { display: grid; grid-template-columns: 64px minmax(0, 1fr) 26px 30px; gap: 6px; align-items: center; }
+.cab-rubros { font-size: .75rem; color: var(--suave); margin-bottom: 4px; }
+.editor-rubros { max-height: 48vh; overflow-y: auto; margin-bottom: 6px; }
+.fila-rubro { margin-bottom: 6px; }
+.fila-rubro input {
+  width: 100%; min-width: 0; padding: 10px 8px; border: 1px solid var(--borde); border-radius: 10px;
+  background: var(--tarjeta); color: var(--texto); min-height: 42px; font: inherit;
+}
+.fila-rubro input.emoji { text-align: center; padding: 10px 2px; }
+.fila-rubro .cuenta { font-size: .8rem; color: var(--suave); text-align: center; }
+.fila-rubro .quitar { border: 0; background: none; color: var(--suave); font-size: 1.1rem; height: 36px; cursor: pointer; }
+.pegar-keep { width: 100%; font-size: .9rem; }

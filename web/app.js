@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -16,6 +16,7 @@ const app = {
   umbral: 1,
   minimos: {},
   rubros: {},
+  categorias: [],
   filtro: 'todos',
   busqueda: '',
   vista: 'almacen',
@@ -43,7 +44,7 @@ function guardarLS(k, v) {
 
 const LS_COLA = 'inv.cola';
 const ESCRITURAS = new Set(['agregar', 'actualizar', 'sumar', 'consumir', 'eliminar', 'minimo',
-  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar', 'compraCategoria', 'compraImportar']);
+  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar', 'compraCategoria', 'compraImportar', 'categoriasGuardar']);
 // Estas se muestran antes de que responda la planilla, para que se sientan instantáneas.
 const OPTIMISTAS = new Set(['sumar', 'compraMarcar']);
 
@@ -145,6 +146,7 @@ function aplicarEstado(j) {
   app.umbral = j.umbral ?? 1;
   app.minimos = j.minimos || {};
   app.rubros = j.rubros || {};
+  app.categorias = j.categorias || [];
   app.versionApi = j.version || 1;
   app.ultimaCarga = Date.now();
   for (const op of cola) aplicarLocal(op.accion, op.datos);
@@ -154,7 +156,7 @@ function aplicarEstado(j) {
 
 function guardarCache() {
   guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, umbral: app.umbral, minimos: app.minimos,
-    rubros: app.rubros, versionApi: app.versionApi });
+    rubros: app.rubros, categorias: app.categorias, versionApi: app.versionApi });
 }
 
 async function refrescar() {
@@ -307,6 +309,14 @@ function aplicarLocal(accion, d) {
       app.compras.push({ id: it.tmpId || nuevoTmp(), nombre: it.nombre, cantidad: 1, comprado: '', origen: 'importado',
         usuario: config.nombre || '', categoria: it.categoria || rubroRecordado(it.nombre) });
       if (it.categoria) recordarRubro(it.nombre, it.categoria);
+    }
+  } else if (accion === 'categoriasGuardar') {
+    app.categorias = (d.lista || []).map((r) => ({ nombre: r.nombre, emoji: r.emoji || '' }));
+    const cambios = Object.assign({}, d.renombres || {});
+    (d.borrados || []).forEach((b) => { cambios[b] = ''; });
+    for (const c of app.compras) if (c.categoria in cambios) c.categoria = cambios[c.categoria];
+    for (const [k, v] of Object.entries(app.rubros || {})) {
+      if (v in cambios) { if (cambios[v]) app.rubros[k] = cambios[v]; else delete app.rubros[k]; }
     }
   } else if (accion === 'compraCategoria') {
     const c = app.compras.find((x) => x.id === d.id);
@@ -627,31 +637,45 @@ function renderAlmacen() {
 
 // ───────────────────────── Render: compras ─────────────────────────
 
-// Rubros de la lista de compras, en el mismo orden y con los mismos emojis que la lista de Keep.
-// `nombre` es lo que se guarda en la planilla; `titulo` es cómo se muestra y se comparte.
-const RUBROS = [
-  { nombre: 'Farmacia', titulo: 'FARMACIA 😷' },
-  { nombre: 'Refrigerados', titulo: 'REFRIGERADOS 🌀❄️' },
-  { nombre: 'Verdulería', titulo: 'VERDULERÍA 🍓🧅' },
-  { nombre: 'Almacén', titulo: 'ALMACÉN 🧂🍪🥫' },
-  { nombre: 'Personal', titulo: 'PERSONAL 👫👫' },
-  { nombre: 'Casa', titulo: 'CASA 🏠' },
-  { nombre: 'Limpieza', titulo: 'LIMPIEZA 🧹🧽🧼' },
-  { nombre: 'Congelados', titulo: 'CONGELADOS ❄️🥶' },
-  { nombre: 'Carnicería', titulo: 'CARNICERÍA 🥩🍗🦞' },
-  { nombre: 'Dietética', titulo: 'DIETÉTICA EAT WELL 🌱🌻' },
-  { nombre: 'Panadería', titulo: 'PANADERÍA 🍞🥐🥖' },
-  { nombre: 'Escuela', titulo: 'ESCUELA 🎨🖌️🖍️📝' },
-  { nombre: 'Autos', titulo: 'AUTOS 🚓' },
-  { nombre: 'Mercería', titulo: 'MERCERÍA 🪡' },
-  { nombre: 'Varios', titulo: 'VARIOS' },
-  { nombre: 'Ferretería', titulo: 'FERRETERÍA/Easy 🔦🥾⚒️🔧⚙️' },
+// Rubros de la lista de compras. Los elige la familia (✏️ Rubros) y se guardan en la planilla
+// (hoja Categorias); mientras no haya ninguno guardado, se usan estos, los de la nota de Keep.
+// `nombre` es lo que se guarda en cada producto; el título se arma con nombre + emojis.
+const RUBROS_BASE = [
+  { nombre: 'Farmacia', emoji: '😷' },
+  { nombre: 'Refrigerados', emoji: '🌀❄️' },
+  { nombre: 'Verdulería', emoji: '🍓🧅' },
+  { nombre: 'Almacén', emoji: '🧂🍪🥫' },
+  { nombre: 'Personal', emoji: '👫👫' },
+  { nombre: 'Casa', emoji: '🏠' },
+  { nombre: 'Limpieza', emoji: '🧹🧽🧼' },
+  { nombre: 'Congelados', emoji: '❄️🥶' },
+  { nombre: 'Carnicería', emoji: '🥩🍗🦞' },
+  { nombre: 'Dietética Eat Well', emoji: '🌱🌻' },
+  { nombre: 'Panadería', emoji: '🍞🥐🥖' },
+  { nombre: 'Escuela', emoji: '🎨🖌️🖍️📝' },
+  { nombre: 'Autos', emoji: '🚓' },
+  { nombre: 'Mercería', emoji: '🪡' },
+  { nombre: 'Varios', emoji: '' },
+  { nombre: 'Ferretería/Easy', emoji: '🔦🥾⚒️🔧⚙️' },
 ];
 const SIN_RUBRO = { nombre: '', titulo: 'SIN RUBRO' };
 const LS_ULTIMO_RUBRO = 'inv.ultimoRubro';
 
+function tituloRubro(r) {
+  return (r.nombre.toUpperCase() + ' ' + (r.emoji || '')).trim();
+}
+
+function listaRubros() {
+  const base = app.categorias && app.categorias.length ? app.categorias : RUBROS_BASE;
+  return base.map((r) => ({ nombre: r.nombre, emoji: r.emoji || '', titulo: tituloRubro(r) }));
+}
+
+function esRubro(nombre) {
+  return listaRubros().some((r) => r.nombre === nombre);
+}
+
 function rubro(nombre) {
-  return RUBROS.find((r) => r.nombre === nombre) || (nombre ? { nombre, titulo: nombre.toUpperCase() } : SIN_RUBRO);
+  return listaRubros().find((r) => r.nombre === nombre) || (nombre ? { nombre, titulo: nombre.toUpperCase() } : SIN_RUBRO);
 }
 
 function rubroRecordado(nombre) {
@@ -670,8 +694,8 @@ const LS_MODO_ORDEN = 'inv.modoOrden';
 let ordenandoRubros = false;
 
 function ordenRubros() {
-  const guardado = leerLS(LS_ORDEN_RUBROS, []).filter((n) => RUBROS.some((r) => r.nombre === n));
-  return guardado.concat(RUBROS.map((r) => r.nombre).filter((n) => !guardado.includes(n)));
+  const guardado = leerLS(LS_ORDEN_RUBROS, []).filter((n) => esRubro(n));
+  return guardado.concat(listaRubros().map((r) => r.nombre).filter((n) => !guardado.includes(n)));
 }
 
 function modoOrden() {
@@ -701,7 +725,7 @@ function comprasPorRubro(lista) {
 /** Sube o baja un rubro un lugar entre los que se ven en la lista. */
 function moverRubro(nombre, dir) {
   const visibles = comprasPorRubro(app.compras.filter((c) => !c.comprado))
-    .map((g) => g.rubro.nombre).filter((n) => RUBROS.some((r) => r.nombre === n));
+    .map((g) => g.rubro.nombre).filter((n) => esRubro(n));
   const i = visibles.indexOf(nombre);
   const otro = visibles[i + dir];
   if (i < 0 || !otro) return;
@@ -714,6 +738,11 @@ function moverRubro(nombre, dir) {
 }
 
 function renderCompras() {
+  // Los rubros pueden haber cambiado (los edita cualquiera de la familia): se rearma el selector.
+  const sel = $('#form-compra').categoria;
+  if (sel.options.length !== listaRubros().length || [...sel.options].some((o, i) => o.value !== listaRubros()[i].nombre || o.textContent !== listaRubros()[i].titulo)) {
+    llenarSelectRubro(sel, sel.value);
+  }
   const pendientes = app.compras.filter((c) => !c.comprado);
   const hechas = app.compras.filter((c) => c.comprado);
   const badge = $('#badge-compras');
@@ -734,11 +763,11 @@ function renderCompras() {
   };
 
   let html = '';
-  if (pendientes.length && app.versionApi < 5) {
+  if (pendientes.length && app.versionApi < 6) {
     html += `<p class="aviso-script">Para que los rubros queden guardados en la planilla, hay que actualizar el script (ver Ajustes → Para quien administra).</p>`;
   }
   const grupos = comprasPorRubro(pendientes);
-  const movibles = grupos.filter((g) => RUBROS.some((r) => r.nombre === g.rubro.nombre));
+  const movibles = grupos.filter((g) => esRubro(g.rubro.nombre));
   const flechas = (g) => {
     if (!ordenandoRubros || !movibles.includes(g)) return '';
     const i = movibles.indexOf(g);
@@ -769,13 +798,28 @@ function textoListaCompras() {
   ).join('\n\n');
 }
 
+/** Primera palabra (solo letras) de un texto: "FERRETERÍA/Easy 🔧" → "FERRETERÍA". */
+function primeraPalabra(t) {
+  return (String(t).match(/[\p{L}]+/u) || [''])[0];
+}
+
+/** "VIVERO 🌱🌻" → { nombre: 'Vivero', emoji: '🌱🌻' } */
+function rubroDesdeTitulo(linea) {
+  const emoji = (linea.match(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu) || []).join('');
+  const letras = linea.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').trim();
+  const nombre = letras.toLowerCase().replace(/(^|[\s/])(\p{L})/gu, (m, sep, l) => sep + l.toUpperCase()).slice(0, 40);
+  return { nombre, emoji: emoji.slice(0, 16) };
+}
+
 /**
- * Lee una lista copiada de Keep: las líneas cuyo primer palabra en MAYÚSCULAS es un rubro
- * ("FARMACIA 😷", "FERRETERÍA/Easy…") abren un grupo; las demás son productos de ese grupo.
+ * Lee una lista copiada de Keep. Las líneas en MAYÚSCULAS son títulos de rubro ("FARMACIA 😷",
+ * "FERRETERÍA/Easy…"): si coinciden con un rubro existente se usa ese, y si no, se propone uno
+ * nuevo (`nuevos`). Las demás líneas son productos del último título.
  */
 function leerListaKeep(texto) {
   const items = [];
   const orden = [];
+  const nuevos = [];
   const vistos = new Set();
   let actual = '';
   for (let linea of String(texto || '').split(/\r?\n/)) {
@@ -783,13 +827,22 @@ function leerListaKeep(texto) {
     if (!linea) continue;
     if (/^(☑|✅|\[x\])/i.test(linea)) continue; // tildados en Keep: ya comprados
     linea = linea.replace(/^(☐|⬜|\[ \]|[•\-*·])\s*/, '').trim();
-    const primera = (linea.match(/^[\p{L}]+/u) || [''])[0];
-    const titulo = primera.length > 1 && primera === primera.toUpperCase()
-      ? RUBROS.find((r) => sinAcentos(primera) === sinAcentos(r.nombre)) : null;
-    if (titulo) {
-      actual = titulo.nombre;
-      if (!orden.includes(actual)) orden.push(actual);
-      continue;
+    const primera = primeraPalabra(linea);
+    const enMayusculas = primera.length > 1 && primera === primera.toUpperCase() && linea.indexOf(primera) <= 2;
+    if (enMayusculas) {
+      const conocidos = listaRubros().concat(nuevos);
+      let titulo = conocidos.find((r) => sinAcentos(primera) === sinAcentos(primeraPalabra(r.nombre)));
+      // Título que no existe: si toda la línea está en mayúsculas, es un rubro nuevo.
+      const letras = linea.replace(/[^\p{L}]/gu, '');
+      if (!titulo && letras.length >= 3 && letras === letras.toUpperCase()) {
+        titulo = rubroDesdeTitulo(linea);
+        nuevos.push(titulo);
+      }
+      if (titulo) {
+        actual = titulo.nombre;
+        if (!orden.includes(actual)) orden.push(actual);
+        continue;
+      }
     }
     const nombre = linea.replace(/\s+/g, ' ').replace(/\s+([,.])/g, '$1').slice(0, 200);
     const k = claveCompra({ nombre });
@@ -797,23 +850,86 @@ function leerListaKeep(texto) {
     vistos.add(k);
     items.push({ nombre, categoria: actual });
   }
-  return { items, orden };
+  return { items, orden, nuevos };
 }
 
 function abrirSelectorRubro(id) {
   const c = app.compras.find((x) => x.id === id);
   if (!c) return;
   $('#rubro-producto').textContent = c.nombre;
-  $('#opciones-rubro').innerHTML = RUBROS.map((r) =>
+  $('#opciones-rubro').innerHTML = listaRubros().map((r) =>
     `<button class="opcion-rubro ${r.nombre === c.categoria ? 'actual' : ''}" data-elegir-rubro="${esc(r.nombre)}">${esc(r.titulo)}</button>`
   ).join('');
   $('#dlg-rubro').dataset.id = id;
   $('#dlg-rubro').showModal();
 }
 
+// ───────────── Editor de rubros ─────────────
+
+let rubrosAlAbrir = [];
+
+function filaEditorRubro(r, cuenta) {
+  return `
+    <div class="fila-rubro" data-original="${esc(r.nombre)}">
+      <input class="emoji" value="${esc(r.emoji)}" maxlength="16" placeholder="🙂" aria-label="Emojis">
+      <input class="nombre" value="${esc(r.nombre)}" maxlength="40" placeholder="Nombre del rubro" aria-label="Nombre">
+      <span class="cuenta">${cuenta || ''}</span>
+      <button type="button" class="quitar" data-quitar-rubro aria-label="Quitar rubro">✕</button>
+    </div>`;
+}
+
+function abrirEditorRubros() {
+  if (app.versionApi < 6) {
+    toast('Para editar los rubros hay que actualizar el script (ver Ajustes → Para quien administra).', true);
+    return;
+  }
+  const pendientes = app.compras.filter((c) => !c.comprado);
+  const cuenta = (n) => pendientes.filter((c) => c.categoria === n).length;
+  // Se muestran en "mi orden", para que sea fácil encontrarlos.
+  const orden = ordenRubros();
+  rubrosAlAbrir = listaRubros().sort((a, b) => orden.indexOf(a.nombre) - orden.indexOf(b.nombre));
+  $('#editor-rubros').innerHTML = rubrosAlAbrir.map((r) => filaEditorRubro(r, cuenta(r.nombre))).join('');
+  $('#dlg-rubros').showModal();
+}
+
+async function guardarEditorRubros() {
+  const filas = $$('#editor-rubros .fila-rubro');
+  const lista = [];
+  const renombres = {};
+  const claves = new Set();
+  for (const f of filas) {
+    const nombre = $('.nombre', f).value.replace(/\s+/g, ' ').trim();
+    const emoji = $('.emoji', f).value.trim();
+    const original = f.dataset.original;
+    if (!nombre) {
+      if (original || emoji) return toast('Hay un rubro sin nombre', true);
+      continue; // fila nueva vacía: se ignora
+    }
+    const k = sinAcentos(nombre);
+    if (claves.has(k)) return toast(`"${nombre}" está repetido`, true);
+    claves.add(k);
+    lista.push({ nombre, emoji });
+    if (original && original !== nombre) renombres[original] = nombre;
+  }
+  if (!lista.length) return toast('Tiene que quedar al menos un rubro', true);
+  const quedan = new Set(filas.map((f) => f.dataset.original).filter(Boolean));
+  const borrados = rubrosAlAbrir.map((r) => r.nombre).filter((n) => !quedan.has(n));
+  const conCosas = borrados.filter((n) => app.compras.some((c) => !c.comprado && c.categoria === n));
+  if (conCosas.length && !confirm(`${conCosas.join(', ')} tiene(n) productos en la lista: van a quedar "sin rubro" para que los reubiques. ¿Seguir?`)) return;
+
+  const ok = await hacer('categoriasGuardar', { lista, renombres, borrados }, 'Rubros guardados');
+  if (!ok) return;
+  // El orden de este celular sigue a los nombres nuevos.
+  const orden = leerLS(LS_ORDEN_RUBROS, []).map((n) => renombres[n] || n);
+  guardarLS(LS_ORDEN_RUBROS, orden);
+  $('#dlg-rubros').close();
+  render();
+}
+
 function llenarSelectRubro(sel, elegido) {
-  sel.innerHTML = RUBROS.map((r) => `<option value="${esc(r.nombre)}">${esc(r.titulo)}</option>`).join('');
-  sel.value = elegido || 'Varios';
+  sel.innerHTML = listaRubros().map((r) => `<option value="${esc(r.nombre)}">${esc(r.titulo)}</option>`).join('');
+  const lista = listaRubros();
+  sel.value = lista.some((r) => r.nombre === elegido) ? elegido : (lista.find((r) => r.nombre === 'Varios') || lista[0] || {}).nombre || '';
 }
 
 // ───────────────────────── Render: recetas ─────────────────────────
@@ -1247,33 +1363,52 @@ function conectarEventos() {
     hacer('compraCategoria', { id: dlg.dataset.id, categoria: b.dataset.elegirRubro });
   });
   $('#btn-pegar-keep').addEventListener('click', () => {
+    $('#dlg-rubros').close();
     $('#texto-keep').value = '';
     $('#resumen-keep').textContent = 'Pegá acá el texto de tu nota de Keep.';
     $('#btn-importar-keep').disabled = true;
     $('#dlg-keep').showModal();
   });
   $('#texto-keep').addEventListener('input', (e) => {
-    const { items } = leerListaKeep(e.target.value);
+    const { items, nuevos } = leerListaKeep(e.target.value);
     const rubros = new Set(items.map((i) => i.categoria || 'sin rubro'));
     $('#resumen-keep').textContent = items.length
-      ? `Se van a cargar ${items.length} producto(s) en ${rubros.size} rubro(s). Los que ya están en la lista se saltean.`
+      ? `Se van a cargar ${items.length} producto(s) en ${rubros.size} rubro(s).` +
+        (nuevos.length ? ` Rubros nuevos: ${nuevos.map((r) => r.nombre).join(', ')}.` : '') +
+        ' Los que ya están en la lista se saltean.'
       : 'No se encontraron productos.';
     $('#btn-importar-keep').disabled = !items.length;
   });
   $('#btn-importar-keep').addEventListener('click', async () => {
-    const { items, orden } = leerListaKeep($('#texto-keep').value);
+    const { items, orden, nuevos } = leerListaKeep($('#texto-keep').value);
     if (!items.length) return;
+    const boton = $('#btn-importar-keep');
+    boton.disabled = true;
+    // Primero se crean los rubros que no existían (títulos nuevos de la nota).
+    if (nuevos.length && app.versionApi >= 6) {
+      const lista = listaRubros().map((r) => ({ nombre: r.nombre, emoji: r.emoji })).concat(nuevos);
+      if (!(await hacer('categoriasGuardar', { lista }, null, true))) { boton.disabled = false; return; }
+    }
     // El orden de los títulos en Keep pasa a ser "mi orden".
     if (orden.length) {
       guardarLS(LS_ORDEN_RUBROS, orden.concat(ordenRubros().filter((n) => !orden.includes(n))));
       guardarLS(LS_MODO_ORDEN, 'manual');
     }
-    const boton = $('#btn-importar-keep');
-    boton.disabled = true;
     const ok = await hacer('compraImportar', { items }, `${items.length} producto(s) cargados`);
     boton.disabled = false;
     if (ok) $('#dlg-keep').close();
     renderCompras();
+  });
+  $('#btn-editar-rubros').addEventListener('click', abrirEditorRubros);
+  $('#btn-guardar-rubros').addEventListener('click', guardarEditorRubros);
+  $('#btn-nuevo-rubro').addEventListener('click', () => {
+    $('#editor-rubros').insertAdjacentHTML('beforeend', filaEditorRubro({ nombre: '', emoji: '' }, 0));
+    const filas = $$('#editor-rubros .fila-rubro');
+    $('.nombre', filas[filas.length - 1]).focus();
+  });
+  $('#editor-rubros').addEventListener('click', (e) => {
+    const q = e.target.closest('[data-quitar-rubro]');
+    if (q) q.closest('.fila-rubro').remove();
   });
   $('#modo-orden').addEventListener('change', (e) => {
     guardarLS(LS_MODO_ORDEN, e.target.value);
@@ -1381,6 +1516,7 @@ function iniciar() {
     app.umbral = cache.umbral ?? 1;
     app.minimos = cache.minimos || {};
     app.rubros = cache.rubros || {};
+    app.categorias = cache.categorias || [];
     app.versionApi = cache.versionApi;
   }
   render();

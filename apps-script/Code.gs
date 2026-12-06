@@ -32,6 +32,12 @@ const HOJAS = {
     cols: ['id', 'ean', 'nombre', 'cantidad', 'agregado', 'comprado', 'origen', 'usuario', 'categoria'],
     texto: ['id', 'ean'],
   },
+  // Rubros que usa la familia en la lista de compras (si está vacía, la app usa los de siempre).
+  categorias: {
+    nombre: 'Categorias',
+    cols: ['nombre', 'emoji', 'actualizado', 'usuario'],
+    texto: [],
+  },
   // Rubro de la lista de compras que se recuerda por nombre de producto (Farmacia, Almacén…).
   rubros: {
     nombre: 'Rubros',
@@ -312,6 +318,42 @@ const ACCIONES = {
     fila.categoria = texto(d.categoria, 30);
     escribir('compras', fila);
     guardarRubros([{ nombre: fila.nombre, categoria: fila.categoria }], usuario);
+    return estado();
+  },
+
+  /**
+   * Guarda la lista de rubros de la familia. `renombres` ({viejo: nuevo}) mueve los productos
+   * al nombre nuevo; los rubros de `borrados` quedan vacíos en la lista ("sin rubro").
+   */
+  categoriasGuardar: (d, usuario) => {
+    const vistos = new Set();
+    const lista = (Array.isArray(d.lista) ? d.lista : []).slice(0, 60)
+      .map((r) => ({ nombre: texto(r.nombre, 40), emoji: texto(r.emoji, 16) }))
+      .filter((r) => {
+        const k = claveCompra(r);
+        if (!r.nombre || vistos.has(k)) return false;
+        vistos.add(k);
+        return true;
+      });
+    if (!lista.length) throw new Error('Tiene que quedar al menos un rubro');
+    const sh = hoja('categorias');
+    const cols = HOJAS.categorias.cols.length;
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, cols).clearContent();
+    const ahora = ahoraIso();
+    sh.getRange(2, 1, lista.length, cols).setValues(lista.map((r) => [r.nombre, r.emoji, ahora, usuario]));
+
+    const cambios = Object.assign({}, d.renombres || {});
+    (Array.isArray(d.borrados) ? d.borrados : []).forEach((b) => { cambios[b] = ''; });
+    if (Object.keys(cambios).length) {
+      ['compras', 'rubros'].forEach((k) => {
+        leer(k).forEach((r) => {
+          if (r.categoria && Object.prototype.hasOwnProperty.call(cambios, r.categoria)) {
+            r.categoria = texto(cambios[r.categoria], 40);
+            escribir(k, r);
+          }
+        });
+      });
+    }
     return estado();
   },
 
@@ -598,8 +640,9 @@ function estado() {
     umbral: CONFIG.UMBRAL_COMPRA,
     minimos: Object.fromEntries(leerMinimos()),
     rubros: Object.fromEntries(leerRubros()),
+    categorias: leer('categorias').map((r) => ({ nombre: r.nombre, emoji: r.emoji })),
     // La app usa este número para saber qué funciones tiene el script publicado.
-    version: 5,
+    version: 6,
   };
 }
 
