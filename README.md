@@ -1,4 +1,4 @@
-# Inventario del Almacén
+# Provista
 
 App para el celular (Android) que lleva el inventario de la casa: productos, cantidades,
 vencimientos y lista de compras automática. Los datos quedan en una planilla de Google Sheets
@@ -29,7 +29,8 @@ dev/           → servidor de prueba local (simula la planilla, no hace falta G
 - **Sin conexión**: los cambios se guardan en el celular y se envían solos al volver internet.
 - **Historial**: cada producto que se borra queda anotado en la hoja *Historial* (qué, quién y cuándo).
 - **Compartir lista** por WhatsApp, Keep, etc.
-- **Varias personas**: cada una pone su nombre y se registra quién hizo cada cambio.
+- **Varias personas**: cada una pone su nombre y se registra quién hizo cada cambio (se ve arriba a la derecha).
+- **Modo admin**: la conexión, la clave y el link para sumar gente solo se ven con un PIN de admin (tocar el nombre → Administración). La primera persona que pone un PIN lo deja como PIN de admin. Hay que pegar el script v9.
 - **Aviso por mail** todos los lunes con lo que vence en los próximos 7 días.
 
 ## Catálogo SEPA

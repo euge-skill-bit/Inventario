@@ -1,7 +1,7 @@
 {
-  "name": "Inventario del Almacén",
-  "short_name": "Almacén",
-  "description": "Inventario de la casa con vencimientos y lista de compras.",
+  "name": "Provista",
+  "short_name": "Provista",
+  "description": "Qué hay en casa, qué vence, qué comprar y qué cocinar.",
   "lang": "es-AR",
   "start_url": "./",
   "scope": "./",

@@ -1,7 +1,7 @@
-/* Inventario del Almacén — app web */
+/* Provista — app web */
 'use strict';
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -1572,9 +1572,94 @@ async function buscarSepa(ean) {
 
 // ───────────────────────── Ajustes y link familiar ─────────────────────────
 
+/** Quien administra ve la conexión y el link; sin conexión todavía, cualquiera puede configurarla. */
+function esAdmin() { return !!config.admin; }
+
+function aplicarRol() {
+  const ver = esAdmin() || !config.url || !config.clave;
+  $$('.solo-admin').forEach((e) => { e.hidden = !ver; });
+  const nombre = (config.nombre || '').trim();
+  $('#btn-sesion').hidden = !nombre;
+  $('#sesion-nombre').textContent = nombre;
+  $('#sesion-inicial').textContent = nombre ? nombre[0].toUpperCase() : '';
+  $('#ajustes-nombre').textContent = nombre || '—';
+  $('#ajustes-admin').hidden = !esAdmin();
+}
+
+function abrirSesion() {
+  const dlg = $('#dlg-sesion');
+  const f = $('#form-sesion');
+  const fa = $('#form-admin');
+  const sinNombre = !(config.nombre || '').trim();
+  f.nombre.value = config.nombre || '';
+  $('#sesion-titulo').textContent = sinNombre ? '¡Bienvenida/o! ¿Cómo te llamás?' : 'Mi sesión';
+  // Sin nombre no se puede seguir: el botón Cerrar solo aparece cuando ya hay uno.
+  $('#sesion-cerrar').hidden = sinNombre;
+  fa.hidden = sinNombre || !config.url || !config.clave;
+  $('#admin-entrar').hidden = esAdmin();
+  $('#admin-activo').hidden = !esAdmin();
+  $('#admin-error').hidden = true;
+  fa.pin.value = fa.nuevo.value = fa.actual.value = '';
+  if (!dlg.open) dlg.showModal();
+}
+
+function guardarSesion(ev) {
+  ev.preventDefault();
+  const nombre = ev.target.nombre.value.trim();
+  if (!nombre) return;
+  const eraNuevo = !(config.nombre || '').trim();
+  config = { ...config, nombre };
+  guardarLS(LS_CONFIG, config);
+  aplicarRol();
+  $('#dlg-sesion').close();
+  toast('Listo, ' + nombre);
+  if (eraNuevo && config.url && config.clave) refrescar();
+}
+
+async function entrarAdmin(ev) {
+  ev.preventDefault();
+  const pin = ev.target.pin.value.trim();
+  if (!pin) return toast('Escribí el PIN', true);
+  try {
+    const j = await llamar('adminEntrar', { pin });
+    config = { ...config, admin: true };
+    guardarLS(LS_CONFIG, config);
+    aplicarRol();
+    $('#dlg-sesion').close();
+    toast(j.primeraVez ? 'Ese PIN quedó como PIN de admin. Anotalo.' : 'Modo admin activado');
+  } catch (e) {
+    const err = $('#admin-error');
+    err.textContent = /desconocida/i.test(e.message) ? 'Primero hay que actualizar el script (versión 9)' : e.message;
+    err.hidden = false;
+  }
+}
+
+async function cambiarPin() {
+  const f = $('#form-admin');
+  const actual = f.actual.value.trim(), nuevo = f.nuevo.value.trim();
+  if (!actual || !nuevo) return toast('Completá el PIN actual y el nuevo', true);
+  try {
+    await llamar('adminEntrar', { pin: actual, nuevo });
+    f.actual.value = f.nuevo.value = '';
+    $('#dlg-sesion').close();
+    toast('PIN cambiado');
+  } catch (e) {
+    $('#admin-error').textContent = e.message;
+    $('#admin-error').hidden = false;
+  }
+}
+
+function salirAdmin() {
+  config = { ...config, admin: false };
+  guardarLS(LS_CONFIG, config);
+  aplicarRol();
+  $('#dlg-sesion').close();
+  toast('Saliste del modo admin');
+}
+
 function cargarAjustes() {
   const f = $('#form-ajustes');
-  f.nombre.value = config.nombre || '';
+  aplicarRol();
   f.url.value = config.url || '';
   f.clave.value = config.clave || '';
 }
@@ -1582,11 +1667,13 @@ function cargarAjustes() {
 async function guardarAjustes(ev) {
   ev.preventDefault();
   const f = ev.target;
-  config = { nombre: f.nombre.value.trim(), url: f.url.value.trim(), clave: f.clave.value.trim() };
+  config = { ...config, url: f.url.value.trim(), clave: f.clave.value.trim() };
   guardarLS(LS_CONFIG, config);
   try {
     await api('estado');
     toast('¡Conectado!');
+    aplicarRol();
+    if (!(config.nombre || '').trim()) abrirSesion();
     irA('almacen');
   } catch (e) {
     toast(e.message, true);
@@ -1781,6 +1868,14 @@ function conectarEventos() {
 
   // Ajustes
   $('#form-ajustes').addEventListener('submit', guardarAjustes);
+  $('#btn-sesion').addEventListener('click', abrirSesion);
+  $('#btn-sesion-ajustes').addEventListener('click', abrirSesion);
+  $('#form-sesion').addEventListener('submit', guardarSesion);
+  $('#form-admin').addEventListener('submit', entrarAdmin);
+  $('#btn-cambiar-pin').addEventListener('click', cambiarPin);
+  $('#btn-salir-admin').addEventListener('click', salirAdmin);
+  // Sin nombre no se cierra con Esc.
+  $('#dlg-sesion').addEventListener('cancel', (e) => { if (!(config.nombre || '').trim()) e.preventDefault(); });
 
   // Recetas
   $('#lista-recetas').addEventListener('change', (e) => {
@@ -1861,10 +1956,13 @@ function iniciar() {
   render();
   actualizarIndicador();
 
-  const vinoPorLink = leerLinkFamilia();
-  if (!config.url || !config.clave || !config.nombre) {
+  leerLinkFamilia();
+  aplicarRol();
+  if (!config.url || !config.clave) {
+    // Primera vez de quien administra: configura la conexión a mano.
     irA('ajustes');
-    if (vinoPorLink) toast('Escribí tu nombre y tocá Guardar');
+  } else if (!(config.nombre || '').trim()) {
+    abrirSesion();
   } else {
     refrescar();
   }

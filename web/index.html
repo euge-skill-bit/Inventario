@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Almacén</title>
+  <title>Provista</title>
   <meta name="theme-color" content="#2f6f4e">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -12,8 +12,10 @@
 </head>
 <body>
   <header class="barra">
+    <img src="icons/icon.svg" alt="" class="logo-barra">
     <h1 id="titulo">Almacén</h1>
     <span id="estado-red" class="estado-red" hidden>Sin conexión</span>
+    <button id="btn-sesion" class="chip-sesion" aria-label="Mi sesión" hidden><span class="avatar" id="sesion-inicial"></span><span id="sesion-nombre"></span></button>
     <button id="btn-refrescar" class="icono" aria-label="Actualizar">⟳</button>
   </header>
 
@@ -101,11 +103,13 @@
 
     <!-- AJUSTES -->
     <section id="vista-ajustes" class="vista" hidden>
-      <form id="form-ajustes" class="tarjeta formulario">
+      <div class="tarjeta">
+        <h2>Mi sesión</h2>
+        <p class="ayuda">Estás como <b id="ajustes-nombre"></b><span id="ajustes-admin"> · administración</span>.</p>
+        <button id="btn-sesion-ajustes" class="boton secundario">Cambiar nombre o entrar como admin</button>
+      </div>
+      <form id="form-ajustes" class="tarjeta formulario solo-admin" hidden>
         <h2>Conexión</h2>
-        <label>Tu nombre
-          <input name="nombre" placeholder="Ej: Mamá" maxlength="40" required>
-        </label>
         <label>Dirección de la API (Apps Script)
           <input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" required>
         </label>
@@ -114,7 +118,7 @@
         </label>
         <button class="boton">Guardar y probar</button>
       </form>
-      <div class="tarjeta">
+      <div class="tarjeta solo-admin" hidden>
         <h2>Sumar a la familia</h2>
         <p class="ayuda">Mandá este link a cada persona. Al abrirlo, la app queda conectada (solo tiene que poner su nombre). No lo publiques: con el link se puede editar el inventario.</p>
         <div class="botones columna">
@@ -207,7 +211,8 @@
         <details>
           <summary>👪 Familia</summary>
           <ul>
-            <li>Arriba, en <b>Sumar a la familia</b>, mandá el link por WhatsApp. Cada persona lo abre en Chrome, pone su nombre e instala la app (menú ⋮ → <b>Instalar app</b>).</li>
+            <li>Quien administra manda el link de conexión por WhatsApp. Cada persona lo abre en Chrome, pone su nombre e instala la app (menú ⋮ → <b>Instalar app</b>).</li>
+            <li>Tu nombre aparece arriba a la derecha: tocalo para cambiarlo.</li>
             <li>Todos ven lo mismo, y queda anotado quién hizo cada cambio.</li>
             <li>Si la app aparece sin datos o pide la conexión, volvé a abrir ese link.</li>
           </ul>
@@ -235,16 +240,17 @@
             <li>Mirala todo lo que quieras, pero <b>no agregues, borres ni ordenes columnas</b>: la app depende de ese orden.</li>
           </ul>
         </details>
-        <details>
+        <details class="solo-admin" hidden>
           <summary>🔧 Para quien administra</summary>
           <ul>
+            <li>La <b>conexión</b>, el link para sumar gente y esta sección solo se ven con el <b>PIN de admin</b> (tocá tu nombre, arriba a la derecha). La primera vez que alguien pone un PIN, ese queda como el PIN de admin: hacelo vos primero.</li>
             <li>Para actualizar el script: abrí en <b>script.google.com</b> el proyecto cuya dirección <b>/exec</b> es la misma que figura arriba en Conexión.</li>
             <li>Pegá el código nuevo, guardá y andá a <b>Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar</b>. La dirección no cambia.</li>
             <li><b>No ejecutes setup</b> ni crees una implementación nueva: se armaría otra planilla vacía.</li>
           </ul>
         </details>
       </div>
-      <p class="ayuda centro">Inventario del Almacén · v<span id="version"></span></p>
+      <p class="ayuda centro">Provista · v<span id="version"></span></p>
     </section>
   </main>
 
@@ -254,6 +260,45 @@
     <button data-vista="recetas"><span>🍳</span>Recetas</button>
     <button data-vista="ajustes"><span>⚙️</span>Ajustes</button>
   </nav>
+
+  <!-- Sesión: nombre y administración -->
+  <dialog id="dlg-sesion">
+    <form id="form-sesion" method="dialog" class="formulario">
+      <h2 id="sesion-titulo">Mi sesión</h2>
+      <label>Tu nombre
+        <input name="nombre" placeholder="Ej: Mamá" maxlength="40" required autocomplete="off">
+      </label>
+      <div class="botones">
+        <span class="espacio"></span>
+        <button type="button" class="boton secundario" data-cerrar id="sesion-cerrar">Cerrar</button>
+        <button type="submit" class="boton">Guardar nombre</button>
+      </div>
+    </form>
+    <form id="form-admin" class="formulario admin-bloque">
+      <h3>Administración</h3>
+      <div id="admin-entrar">
+        <label>PIN de admin
+          <input name="pin" type="password" inputmode="text" autocomplete="off" placeholder="Mínimo 4 caracteres">
+          <small class="ayuda-campo">Si todavía no hay PIN, el que pongas ahora queda como el PIN de admin.</small>
+        </label>
+        <button type="submit" class="boton secundario">Entrar como admin</button>
+        <p id="admin-error" class="error-inline" role="alert" hidden></p>
+      </div>
+      <div id="admin-activo" hidden>
+        <p class="ayuda">✔ Modo admin activo en este celular: ves la conexión y el link para sumar gente.</p>
+        <label>PIN nuevo (opcional)
+          <input name="nuevo" type="password" autocomplete="off" placeholder="Para cambiar el PIN">
+        </label>
+        <label>PIN actual (para cambiarlo)
+          <input name="actual" type="password" autocomplete="off">
+        </label>
+        <div class="botones">
+          <button type="button" id="btn-cambiar-pin" class="boton secundario">Cambiar PIN</button>
+          <button type="button" id="btn-salir-admin" class="boton texto">Salir de admin</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Formulario de producto -->
   <dialog id="dlg-item">

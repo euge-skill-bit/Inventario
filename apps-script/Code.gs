@@ -203,6 +203,28 @@ const ACCIONES = {
     return Object.assign(estado(), agregados ? { mensaje: agregados + ' producto(s) sumados a la lista de compras' } : {});
   },
 
+  /**
+   * Entrada de quien administra. La primera vez que alguien manda un PIN, queda como el PIN de admin;
+   * después hay que repetirlo. Con `nuevo` se cambia el PIN (hace falta el actual).
+   */
+  adminEntrar: (d) => {
+    const props = PropertiesService.getScriptProperties();
+    const pin = String(d.pin || '').trim();
+    const actual = props.getProperty('ADMIN_PIN');
+    if (pin.length < 4) throw new Error('El PIN tiene que tener al menos 4 caracteres');
+    if (!actual) {
+      props.setProperty('ADMIN_PIN', pin);
+      return { admin: true, primeraVez: true };
+    }
+    if (pin !== actual) throw new Error('PIN incorrecto');
+    const nuevo = String(d.nuevo || '').trim();
+    if (nuevo) {
+      if (nuevo.length < 4) throw new Error('El PIN nuevo tiene que tener al menos 4 caracteres');
+      props.setProperty('ADMIN_PIN', nuevo);
+    }
+    return { admin: true, cambiado: !!nuevo };
+  },
+
   /** Busca un código de barras: primero en el catálogo propio, después en Open Food Facts. */
   buscar: (d) => {
     const ean = limpiarEan(d.ean);
@@ -762,7 +784,7 @@ function estado() {
     rubros: Object.fromEntries(leerRubros()),
     categorias: leer('categorias').map((r) => ({ nombre: r.nombre, emoji: r.emoji })),
     // La app usa este número para saber qué funciones tiene el script publicado.
-    version: 8,
+    version: 9,
   };
 }
 

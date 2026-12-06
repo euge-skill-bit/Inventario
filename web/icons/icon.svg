@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="#2f6f4e"/>
-  <path d="M136 200 L256 140 L376 200 L376 352 L256 412 L136 352 Z" fill="#ffffff"/>
-  <path d="M136 200 L256 260 L376 200 M256 260 L256 412" fill="none" stroke="#2f6f4e" stroke-width="16" stroke-linejoin="round"/>
+  <!-- hojas que salen de la canasta -->
+  <path d="M256 262 C196 252 176 196 204 160 C246 172 268 214 256 262 Z" fill="#a8d672"/>
+  <path d="M256 262 C262 200 296 150 352 138 C366 190 330 244 256 262 Z" fill="#f2c14e"/>
+  <path d="M256 262 C250 220 236 196 204 160 M256 262 C270 216 300 176 352 138" fill="none" stroke="#2f6f4e" stroke-width="7" stroke-linecap="round"/>
+  <!-- canasta -->
+  <rect x="116" y="252" width="280" height="38" rx="19" fill="#ffffff"/>
+  <path d="M138 290 H374 L346 392 Q342 410 324 410 H188 Q170 410 166 392 Z" fill="#ffffff"/>
+  <path d="M204 308 V392 M256 308 V396 M308 308 V392 M150 346 H362" fill="none" stroke="#2f6f4e" stroke-width="10" stroke-linecap="round" opacity=".55"/>
 </svg>

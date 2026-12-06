@@ -65,6 +65,23 @@ button, input, select { font: inherit; color: inherit; }
 }
 .barra h1 { font-size: 1.2rem; margin: 0; flex: 1; }
 .estado-red { font-size: .8rem; background: rgba(0,0,0,.25); padding: 2px 8px; border-radius: 99px; }
+.logo-barra { width: 30px; height: 30px; border-radius: 8px; flex: none; }
+.chip-sesion {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 42%;
+  background: rgba(255,255,255,.18); color: inherit; border: 0; border-radius: 99px;
+  padding: 3px 10px 3px 3px; cursor: pointer; font-size: .85rem;
+}
+.chip-sesion[hidden] { display: none; }
+.chip-sesion #sesion-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar {
+  display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%;
+  background: #fff; color: var(--primario); font-weight: 700; font-size: .85rem;
+}
+.admin-bloque { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--borde); }
+.error-inline { color: var(--rojo); font-size: .85rem; margin: 6px 0 0; }
+.error-inline[hidden] { display: none; }
+.admin-bloque h3 { margin: 0 0 8px; font-size: 1rem; }
+.admin-bloque[hidden], .solo-admin[hidden] { display: none; }
 .icono { background: none; border: 0; font-size: 1.4rem; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; color: inherit; }
 .icono.girando { animation: girar 1s linear infinite; }
 @keyframes girar { to { transform: rotate(360deg); } }
