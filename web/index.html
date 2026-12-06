@@ -129,7 +129,7 @@
           </ul>
         </details>
         <details>
-          <summary>🗂️ Rubros de la lista (como en Keep)</summary>
+          <summary>🗂️ Rubros de la lista</summary>
           <ul>
             <li>La lista se agrupa por rubro: Farmacia, Almacén, Ferretería… Al agregar algo, elegís el rubro abajo del nombre.</li>
             <li>Tocá un producto de la lista para <b>cambiarle el rubro</b>. La app lo recuerda para la próxima vez.</li>
@@ -137,8 +137,7 @@
             <li><b>⇅ Ordenar</b>: mové los rubros con ↑ ↓ según lo que más te urja. O elegí <b>Más productos primero</b>. El orden queda guardado en tu celular.</li>
             <li>En la lista solo aparecen los rubros que tienen algo para comprar; todos están siempre para elegir al agregar.</li>
             <li><b>✏️ Rubros</b>: agregá rubros nuevos, cambiales el nombre o los emojis, o quitá los que no uses. Se comparten con la familia. Si quitás uno con productos, quedan "sin rubro" para reubicarlos.</li>
-            <li>Dentro de ✏️ Rubros, <b>Pegar lista de Keep</b> carga tu nota de Keep con sus rubros y su orden (los títulos que no existan se crean solos). Los repetidos se saltean.</li>
-            <li><b>Compartir lista</b> la manda agrupada con los mismos títulos, lista para pegar en Keep o WhatsApp.</li>
+            <li><b>Compartir lista</b> la manda agrupada con los mismos títulos, lista para mandar por WhatsApp.</li>
           </ul>
         </details>
         <details>
@@ -289,7 +288,6 @@
       <div class="cab-rubros"><span>Emoji</span><span>Nombre</span><span>Cosas</span></div>
       <div id="editor-rubros" class="editor-rubros"></div>
       <button type="button" id="btn-nuevo-rubro" class="boton texto otro-vto">+ Agregar rubro</button>
-      <button type="button" id="btn-pegar-keep" class="boton texto pegar-keep">📋 Pegar lista de Keep</button>
       <div class="botones">
         <span class="espacio"></span>
         <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
@@ -298,20 +296,6 @@
     </div>
   </dialog>
 
-  <!-- Pegar la lista de Google Keep -->
-  <dialog id="dlg-keep">
-    <div class="formulario">
-      <h2>Pegar lista de Keep</h2>
-      <p class="ayuda">En Keep, abrí la nota, seleccioná todo y copiá. Pegalo acá: los títulos en mayúscula (FARMACIA, ALMACÉN…) se usan como rubros, y su orden queda como tu orden.</p>
-      <textarea id="texto-keep" rows="9" placeholder="FARMACIA 😷&#10;Pasta dental&#10;&#10;ALMACÉN 🧂🍪🥫&#10;Ketchup"></textarea>
-      <p id="resumen-keep" class="ayuda"></p>
-      <div class="botones">
-        <span class="espacio"></span>
-        <button class="boton secundario" data-cerrar>Cancelar</button>
-        <button id="btn-importar-keep" class="boton">Cargar</button>
-      </div>
-    </div>
-  </dialog>
 
   <!-- Resultado de escaneo -->
   <dialog id="dlg-escaneo">

@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -798,61 +798,6 @@ function textoListaCompras() {
   ).join('\n\n');
 }
 
-/** Primera palabra (solo letras) de un texto: "FERRETERÍA/Easy 🔧" → "FERRETERÍA". */
-function primeraPalabra(t) {
-  return (String(t).match(/[\p{L}]+/u) || [''])[0];
-}
-
-/** "VIVERO 🌱🌻" → { nombre: 'Vivero', emoji: '🌱🌻' } */
-function rubroDesdeTitulo(linea) {
-  const emoji = (linea.match(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu) || []).join('');
-  const letras = linea.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').trim();
-  const nombre = letras.toLowerCase().replace(/(^|[\s/])(\p{L})/gu, (m, sep, l) => sep + l.toUpperCase()).slice(0, 40);
-  return { nombre, emoji: emoji.slice(0, 16) };
-}
-
-/**
- * Lee una lista copiada de Keep. Las líneas en MAYÚSCULAS son títulos de rubro ("FARMACIA 😷",
- * "FERRETERÍA/Easy…"): si coinciden con un rubro existente se usa ese, y si no, se propone uno
- * nuevo (`nuevos`). Las demás líneas son productos del último título.
- */
-function leerListaKeep(texto) {
-  const items = [];
-  const orden = [];
-  const nuevos = [];
-  const vistos = new Set();
-  let actual = '';
-  for (let linea of String(texto || '').split(/\r?\n/)) {
-    linea = linea.trim();
-    if (!linea) continue;
-    if (/^(☑|✅|\[x\])/i.test(linea)) continue; // tildados en Keep: ya comprados
-    linea = linea.replace(/^(☐|⬜|\[ \]|[•\-*·])\s*/, '').trim();
-    const primera = primeraPalabra(linea);
-    const enMayusculas = primera.length > 1 && primera === primera.toUpperCase() && linea.indexOf(primera) <= 2;
-    if (enMayusculas) {
-      const conocidos = listaRubros().concat(nuevos);
-      let titulo = conocidos.find((r) => sinAcentos(primera) === sinAcentos(primeraPalabra(r.nombre)));
-      // Título que no existe: si toda la línea está en mayúsculas, es un rubro nuevo.
-      const letras = linea.replace(/[^\p{L}]/gu, '');
-      if (!titulo && letras.length >= 3 && letras === letras.toUpperCase()) {
-        titulo = rubroDesdeTitulo(linea);
-        nuevos.push(titulo);
-      }
-      if (titulo) {
-        actual = titulo.nombre;
-        if (!orden.includes(actual)) orden.push(actual);
-        continue;
-      }
-    }
-    const nombre = linea.replace(/\s+/g, ' ').replace(/\s+([,.])/g, '$1').slice(0, 200);
-    const k = claveCompra({ nombre });
-    if (!k || vistos.has(k)) continue;
-    vistos.add(k);
-    items.push({ nombre, categoria: actual });
-  }
-  return { items, orden, nuevos };
-}
-
 function abrirSelectorRubro(id) {
   const c = app.compras.find((x) => x.id === id);
   if (!c) return;
@@ -1361,43 +1306,6 @@ function conectarEventos() {
     const dlg = $('#dlg-rubro');
     dlg.close();
     hacer('compraCategoria', { id: dlg.dataset.id, categoria: b.dataset.elegirRubro });
-  });
-  $('#btn-pegar-keep').addEventListener('click', () => {
-    $('#dlg-rubros').close();
-    $('#texto-keep').value = '';
-    $('#resumen-keep').textContent = 'Pegá acá el texto de tu nota de Keep.';
-    $('#btn-importar-keep').disabled = true;
-    $('#dlg-keep').showModal();
-  });
-  $('#texto-keep').addEventListener('input', (e) => {
-    const { items, nuevos } = leerListaKeep(e.target.value);
-    const rubros = new Set(items.map((i) => i.categoria || 'sin rubro'));
-    $('#resumen-keep').textContent = items.length
-      ? `Se van a cargar ${items.length} producto(s) en ${rubros.size} rubro(s).` +
-        (nuevos.length ? ` Rubros nuevos: ${nuevos.map((r) => r.nombre).join(', ')}.` : '') +
-        ' Los que ya están en la lista se saltean.'
-      : 'No se encontraron productos.';
-    $('#btn-importar-keep').disabled = !items.length;
-  });
-  $('#btn-importar-keep').addEventListener('click', async () => {
-    const { items, orden, nuevos } = leerListaKeep($('#texto-keep').value);
-    if (!items.length) return;
-    const boton = $('#btn-importar-keep');
-    boton.disabled = true;
-    // Primero se crean los rubros que no existían (títulos nuevos de la nota).
-    if (nuevos.length && app.versionApi >= 6) {
-      const lista = listaRubros().map((r) => ({ nombre: r.nombre, emoji: r.emoji })).concat(nuevos);
-      if (!(await hacer('categoriasGuardar', { lista }, null, true))) { boton.disabled = false; return; }
-    }
-    // El orden de los títulos en Keep pasa a ser "mi orden".
-    if (orden.length) {
-      guardarLS(LS_ORDEN_RUBROS, orden.concat(ordenRubros().filter((n) => !orden.includes(n))));
-      guardarLS(LS_MODO_ORDEN, 'manual');
-    }
-    const ok = await hacer('compraImportar', { items }, `${items.length} producto(s) cargados`);
-    boton.disabled = false;
-    if (ok) $('#dlg-keep').close();
-    renderCompras();
   });
   $('#btn-editar-rubros').addEventListener('click', abrirEditorRubros);
   $('#btn-guardar-rubros').addEventListener('click', guardarEditorRubros);

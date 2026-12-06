@@ -233,10 +233,6 @@ h3.rubro .cuenta {
   font-size: .78rem; font-weight: 600; cursor: pointer; text-align: center;
 }
 .opcion-rubro.actual { border-color: var(--primario); background: var(--primario-suave); color: var(--primario); }
-#texto-keep {
-  width: 100%; padding: 10px; border: 1px solid var(--borde); border-radius: 10px;
-  background: var(--tarjeta); color: var(--texto); font: inherit; font-size: .9rem; resize: vertical;
-}
 
 /* Recetas */
 .recetas-cab {
@@ -341,4 +337,3 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .fila-rubro input.emoji { text-align: center; padding: 10px 2px; }
 .fila-rubro .cuenta { font-size: .8rem; color: var(--suave); text-align: center; }
 .fila-rubro .quitar { border: 0; background: none; color: var(--suave); font-size: 1.1rem; height: 36px; cursor: pointer; }
-.pegar-keep { width: 100%; font-size: .9rem; }
