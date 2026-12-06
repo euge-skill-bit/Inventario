@@ -949,18 +949,22 @@ function renderRecetas() {
   sugerirIngredientes(lista);
   const elegidos = lista.filter((i) => recetas.elegidos.has(i.clave));
   const n = elegidos.length;
+  // Con muchos elegidos solo se muestra la cuenta, para que esta cabecera fija no tape la lista.
   $('#recetas-elegidos').innerHTML = n
-    ? `Con <b>${elegidos.map((i) => esc(i.nombre)).join(', ')}</b>` +
-      (n > MUCHOS_INGREDIENTES ? '<br>Son muchos: con 2 a 4 aparecen más recetas.' : '')
+    ? (n > MUCHOS_INGREDIENTES
+      ? `<b>${n} ingredientes</b> elegidos. Son muchos: con 2 a 4 aparecen más recetas.`
+      : `Con <b>${elegidos.map((i) => esc(i.nombre)).join(', ')}</b>`)
     : 'Tocá 2 a 4 ingredientes para buscar qué cocinar. Vienen marcados los que vencen pronto.';
   $('#btn-recetas-google').disabled = !n;
   $('#btn-recetas-flia').disabled = !n;
 
   const q = sinAcentos(recetas.filtro);
   const visibles = lista.filter((i) => !q || sinAcentos(i.nombre).includes(q));
-  const todos = visibles.length > 0 && visibles.every((i) => recetas.elegidos.has(i.clave));
-  $('#btn-ingr-todos').textContent = todos ? 'Ninguno' : 'Todos';
-  $('#btn-ingr-todos').disabled = !visibles.length;
+  // Un solo botón que muestra el estado: todo marcado → "Todos"; nada → "Ninguno"; en el medio → "Algunos".
+  const marcados = visibles.filter((i) => recetas.elegidos.has(i.clave)).length;
+  const btnTodos = $('#btn-ingr-todos');
+  btnTodos.textContent = visibles.length && marcados === visibles.length ? '☑ Todos' : marcados ? `▣ Algunos (${n})` : '☐ Ninguno';
+  btnTodos.disabled = !visibles.length;
   const cont = $('#lista-recetas');
   if (!lista.length) {
     cont.innerHTML = `<div class="vacio"><b>🍳</b>Cuando cargues productos en el almacén, aparecen acá para buscar recetas.</div>`;
@@ -1087,7 +1091,8 @@ function renderFlia() {
   const f = $('#filtro-receta');
   f.hidden = !flia.con.length;
   if (flia.con.length) {
-    f.innerHTML = `<span>Con <b>${esc(flia.con.join(', '))}</b></span><button type="button" id="btn-quitar-filtro" aria-label="Quitar filtro">✕</button>`;
+    const txt = flia.con.length > MUCHOS_INGREDIENTES ? `${flia.con.length} ingredientes` : flia.con.join(', ');
+    f.innerHTML = `<span>Con <b>${esc(txt)}</b></span><button type="button" id="btn-quitar-filtro" aria-label="Quitar filtro">✕</button>`;
   }
   const lista = recetasFiltradas();
   const cont = $('#lista-flia');
@@ -1700,9 +1705,10 @@ function conectarEventos() {
   $('#btn-ingr-todos').addEventListener('click', () => {
     const q = sinAcentos(recetas.filtro);
     const visibles = ingredientes().filter((i) => !q || sinAcentos(i.nombre).includes(q));
-    const todos = visibles.every((i) => recetas.elegidos.has(i.clave));
     recetas.tocado = true;
-    for (const i of visibles) { if (todos) recetas.elegidos.delete(i.clave); else recetas.elegidos.add(i.clave); }
+    // Con todo marcado, se desmarca todo (también lo que el filtro esconde); si no, se marca lo que se ve.
+    if (visibles.length && visibles.every((i) => recetas.elegidos.has(i.clave))) recetas.elegidos.clear();
+    else for (const i of visibles) recetas.elegidos.add(i.clave);
     renderRecetas();
   });
   const MSG_FAMILIA = 'Abrí este link en Chrome para conectarte al inventario del almacén:';

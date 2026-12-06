@@ -239,7 +239,7 @@ h3.rubro .cuenta {
   position: sticky; top: 64px; z-index: 4; background: var(--fondo);
   padding: 4px 0 10px; margin-bottom: 4px;
 }
-.recetas-cab .ayuda { margin-bottom: 8px; }
+.recetas-cab .ayuda { margin-bottom: 8px; font-size: .85rem; }
 .recetas-cab .botones { margin-top: 0; flex-wrap: nowrap; }
 .recetas-cab .botones .boton { flex: 1; padding-left: 8px; padding-right: 8px; }
 #buscar-ingrediente { margin-bottom: 10px; }
@@ -386,4 +386,7 @@ dialog:has(.receta-ver), dialog#dlg-receta-form { overflow-y: auto; }
 .rf-foto { margin-bottom: 12px; }
 .rf-foto img { width: 100%; max-height: 200px; object-fit: cover; border-radius: 12px; margin-bottom: 6px; }
 .rf-elegir { cursor: pointer; margin: 0 !important; display: inline-flex !important; align-items: center; gap: 6px; font-size: .95rem !important; color: var(--primario) !important; }
-.fila-busca #buscar-ingrediente { margin-bottom: 0; }
+.recetas-cab .filtro-ingr { margin: 8px 0 0; }
+.recetas-cab .filtro-ingr input { min-height: 38px; padding: 8px 10px; }
+.recetas-cab .filtro-ingr .boton { flex: none; padding: 8px 10px; min-width: 112px; }
+.recetas-cab #buscar-ingrediente { margin-bottom: 0; }
