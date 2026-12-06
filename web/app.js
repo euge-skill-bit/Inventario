@@ -1,7 +1,7 @@
 /* Inventario del Almacén — app web */
 'use strict';
 
-const VERSION = '0.5.2';
+const VERSION = '0.5.3';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -670,6 +670,11 @@ function listaRubros() {
   return base.map((r) => ({ nombre: r.nombre, emoji: r.emoji || '', titulo: tituloRubro(r) }));
 }
 
+/** Los rubros en orden alfabético, para elegir uno (selector, ventana y editor). */
+function rubrosAlfabeticos() {
+  return listaRubros().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+}
+
 function esRubro(nombre) {
   return listaRubros().some((r) => r.nombre === nombre);
 }
@@ -740,7 +745,8 @@ function moverRubro(nombre, dir) {
 function renderCompras() {
   // Los rubros pueden haber cambiado (los edita cualquiera de la familia): se rearma el selector.
   const sel = $('#form-compra').categoria;
-  if (sel.options.length !== listaRubros().length || [...sel.options].some((o, i) => o.value !== listaRubros()[i].nombre || o.textContent !== listaRubros()[i].titulo)) {
+  const alfabeticos = rubrosAlfabeticos();
+  if (sel.options.length !== alfabeticos.length || [...sel.options].some((o, i) => o.value !== alfabeticos[i].nombre || o.textContent !== alfabeticos[i].titulo)) {
     llenarSelectRubro(sel, sel.value);
   }
   const pendientes = app.compras.filter((c) => !c.comprado);
@@ -802,7 +808,7 @@ function abrirSelectorRubro(id) {
   const c = app.compras.find((x) => x.id === id);
   if (!c) return;
   $('#rubro-producto').textContent = c.nombre;
-  $('#opciones-rubro').innerHTML = listaRubros().map((r) =>
+  $('#opciones-rubro').innerHTML = rubrosAlfabeticos().map((r) =>
     `<button class="opcion-rubro ${r.nombre === c.categoria ? 'actual' : ''}" data-elegir-rubro="${esc(r.nombre)}">${esc(r.titulo)}</button>`
   ).join('');
   $('#dlg-rubro').dataset.id = id;
@@ -830,9 +836,7 @@ function abrirEditorRubros() {
   }
   const pendientes = app.compras.filter((c) => !c.comprado);
   const cuenta = (n) => pendientes.filter((c) => c.categoria === n).length;
-  // Se muestran en "mi orden", para que sea fácil encontrarlos.
-  const orden = ordenRubros();
-  rubrosAlAbrir = listaRubros().sort((a, b) => orden.indexOf(a.nombre) - orden.indexOf(b.nombre));
+  rubrosAlAbrir = rubrosAlfabeticos();
   $('#editor-rubros').innerHTML = rubrosAlAbrir.map((r) => filaEditorRubro(r, cuenta(r.nombre))).join('');
   $('#dlg-rubros').showModal();
 }
@@ -872,7 +876,7 @@ async function guardarEditorRubros() {
 }
 
 function llenarSelectRubro(sel, elegido) {
-  sel.innerHTML = listaRubros().map((r) => `<option value="${esc(r.nombre)}">${esc(r.titulo)}</option>`).join('');
+  sel.innerHTML = rubrosAlfabeticos().map((r) => `<option value="${esc(r.nombre)}">${esc(r.titulo)}</option>`).join('');
   const lista = listaRubros();
   sel.value = lista.some((r) => r.nombre === elegido) ? elegido : (lista.find((r) => r.nombre === 'Varios') || lista[0] || {}).nombre || '';
 }
