@@ -197,10 +197,41 @@ function responder(obj) {
 // ───────────────────────── Acciones ─────────────────────────
 
 const ACCIONES = {
-  /** Al actualizar, también completa la lista de compras con lo que quedó en 1 o menos. */
-  estado: (d, usuario) => {
-    const agregados = sincronizarCompras(usuario);
-    return Object.assign(estado(), agregados ? { mensaje: agregados + ' producto(s) sumados a la lista de compras' } : {});
+  /**
+   * Al actualizar, saca de la lista lo que había entrado solo y ya no hace falta.
+   * (Antes también agregaba lo que estaba en 1, y eso volvía a poner lo recién tildado como comprado:
+   * agregar a la lista ya lo hacen las acciones que cambian el almacén.)
+   */
+  estado: () => {
+    const sacados = limpiarCompras();
+    return Object.assign(estado(), sacados ? { mensaje: sacados + ' producto(s) salieron de la lista porque ya no hacen falta' } : {});
+  },
+
+  /**
+   * "No volver a comprar" un producto (por nombre): no entra más solo a la lista y se saca lo pendiente.
+   * Con `activo: false` vuelve al mínimo general; con `volverALista` además lo agrega de nuevo (para deshacer).
+   */
+  noComprar: (d, usuario) => {
+    const nombre = texto(d.nombre, 200);
+    if (!nombre) throw new Error('Falta el nombre');
+    const clave = claveCompra({ nombre });
+    if (d.activo) {
+      guardarMinimo(nombre, -1, usuario);
+      leer('compras').filter((c) => !c.comprado && claveCompra(c) === clave).reverse()
+        .forEach((c) => borrarFila('compras', c));
+    } else {
+      guardarMinimo(nombre, '', usuario);
+      const yaEsta = leer('compras').some((c) => !c.comprado && claveCompra(c) === clave);
+      if (d.volverALista && !yaEsta) {
+        insertar('compras', {
+          id: nuevoId(), ean: '', nombre, cantidad: 1, agregado: ahoraIso(), comprado: '',
+          origen: 'manual', usuario, categoria: texto(d.categoria, 40) || rubroDe({ nombre }),
+        });
+      } else {
+        revisarCompra({ nombre }, usuario);
+      }
+    }
+    return estado();
   },
 
   /**
@@ -258,6 +289,7 @@ const ACCIONES = {
       guardarEnCatalogo({ ean: item.ean, nombre: item.nombre, marca: item.marca, presentacion: item.peso, fuente: 'manual' }, false);
     }
     tacharDeCompras(item, usuario);
+    if (d.minimo !== undefined) limpiarCompras();
     const total = items.reduce((s, i) => s + i.cantidad, 0);
     return Object.assign(estado(), {
       mensaje: 'Agregado: ' + item.nombre + (items.length > 1 ? ' (' + total + ' en ' + items.length + ' vencimientos)' : ''),
@@ -281,6 +313,7 @@ const ACCIONES = {
     else escribir('inventario', fila);
     if (d.minimo !== undefined) guardarMinimo(fila.nombre, d.minimo, usuario);
     if (fila.cantidad < antes || d.minimo !== undefined) revisarCompra(fila, usuario);
+    if (d.minimo !== undefined) limpiarCompras();
     return estado();
   },
 
@@ -290,6 +323,7 @@ const ACCIONES = {
     if (!nombre) throw new Error('Falta el nombre');
     guardarMinimo(nombre, d.minimo, usuario);
     revisarCompra({ nombre }, usuario);
+    limpiarCompras();
     return estado();
   },
 
@@ -602,7 +636,8 @@ function guardarMinimo(nombre, valor, usuario) {
   if (!clave) return;
   const existente = leer('minimos').find((r) => claveCompra(r) === clave);
   const vacio = valor === '' || valor === null || valor === undefined;
-  const n = Math.max(0, Math.round(num(valor)));
+  // -1 = "no volver a comprar"; cualquier otro número, 0 o más.
+  const n = Number(valor) === -1 ? -1 : Math.max(0, Math.round(num(valor)));
   if (vacio) {
     if (existente) borrarFila('minimos', existente);
     return;
@@ -612,7 +647,7 @@ function guardarMinimo(nombre, valor, usuario) {
     Object.assign(existente, { minimo: n, actualizado: ahoraIso(), usuario });
     escribir('minimos', existente);
   } else {
-    insertar('minimos', { nombre: texto(nombre, 80), minimo: n, actualizado: ahoraIso(), usuario });
+    insertar('minimos', { nombre: texto(nombre, 200), minimo: n, actualizado: ahoraIso(), usuario });
   }
 }
 
@@ -681,29 +716,26 @@ function tacharDeCompras(item, usuario) {
     .forEach((c) => { c.comprado = ahoraIso(); escribir('compras', c); });
 }
 
-/** Revisa todo el inventario y suma a la lista lo que esté en su mínimo o menos. Devuelve cuántos agregó. */
-function sincronizarCompras(usuario) {
+/**
+ * Saca de la lista lo que entró solo (origen "queda N" / "se terminó") y ya no hace falta:
+ * porque ahora hay más que su mínimo, o porque se marcó "no volver a comprar".
+ * Lo agregado a mano y lo ya tildado como comprado no se toca. Devuelve cuántos sacó.
+ */
+function limpiarCompras() {
   const minimos = leerMinimos();
-  const rubros = leerRubros();
   const totales = new Map();
   leer('inventario').forEach((r) => {
     const k = claveCompra(r);
-    const t = totales.get(k) || { item: r, total: 0 };
-    t.total += num(r.cantidad);
-    totales.set(k, t);
+    totales.set(k, (totales.get(k) || 0) + num(r.cantidad));
   });
-  const pendientes = new Set(leer('compras').filter((c) => !c.comprado).map(claveCompra));
-  let agregados = 0;
-  totales.forEach((t, k) => {
-    if (t.total > umbralDe(t.item, minimos) || pendientes.has(k)) return;
-    insertar('compras', {
-      id: nuevoId(), ean: '', nombre: t.item.nombre, cantidad: 1,
-      agregado: ahoraIso(), comprado: '', origen: 'queda ' + t.total, usuario,
-      categoria: rubroDe(t.item, rubros),
-    });
-    agregados++;
+  const sobran = leer('compras').filter((c) => {
+    if (c.comprado || !/^(queda|se terminó)/.test(String(c.origen))) return false;
+    const k = claveCompra(c);
+    const minimo = minimos.has(k) ? minimos.get(k) : CONFIG.UMBRAL_COMPRA;
+    return minimo < 0 || (totales.get(k) || 0) > minimo;
   });
-  return agregados;
+  sobran.reverse().forEach((c) => borrarFila('compras', c));
+  return sobran.length;
 }
 
 // ───────────────────────── Aviso por mail ─────────────────────────
@@ -781,10 +813,12 @@ function estado() {
     compras: leer('compras').map(limpiar),
     umbral: CONFIG.UMBRAL_COMPRA,
     minimos: Object.fromEntries(leerMinimos()),
+    // Nombres marcados "no volver a comprar" (mínimo -1), para mostrarlos y poder volver atrás.
+    noComprar: leer('minimos').filter((r) => Number(r.minimo) < 0).map((r) => r.nombre),
     rubros: Object.fromEntries(leerRubros()),
     categorias: leer('categorias').map((r) => ({ nombre: r.nombre, emoji: r.emoji })),
     // La app usa este número para saber qué funciones tiene el script publicado.
-    version: 9,
+    version: 10,
   };
 }
 

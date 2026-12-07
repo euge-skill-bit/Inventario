@@ -51,6 +51,11 @@
         <button id="btn-editar-rubros" class="boton secundario chico">✏️ Rubros</button>
       </div>
       <div id="lista-compras"></div>
+      <details id="no-comprar" class="no-comprar" hidden>
+        <summary></summary>
+        <p class="ayuda">Estos productos no entran solos a la lista aunque se terminen.</p>
+        <div id="lista-no-comprar"></div>
+      </details>
       <div class="acciones-compras">
         <button id="btn-compartir" class="boton secundario">Compartir lista</button>
         <button id="btn-limpiar" class="boton secundario">Borrar comprados</button>
@@ -160,7 +165,9 @@
             <li>Cuando de un producto queda <b>1</b>, pasa solo a la lista. Se suman todas las marcas con el mismo nombre (por ejemplo, "Leche entera"): conviene usar nombres cortos y sin marca.</li>
             <li>En el producto podés cambiar <b>Pasar a compras cuando queden</b> (por ejemplo, 2 para la yerba, o 0 para la sal, que entra recién cuando se termina).</li>
             <li>Al cargar más de lo que estaba en la lista, se tacha solo. <b>→ Almacén</b> carga lo comprado.</li>
-            <li><b>⟳</b> (arriba) actualiza y revisa todo el almacén.</li>
+            <li>Lo que tildás como comprado queda abajo, en <b>Comprado</b>, aunque en el almacén todavía figure con 1. Cuando lo cargás con <b>→ Almacén</b> se actualiza todo.</li>
+            <li>Tocá un producto de la lista y elegí <b>🚫 No volver a comprar</b> si ya no lo querés (o marcá la casilla en el producto del almacén). No entra más solo a la lista; aparecen al final, en <b>No se compran más</b>, donde podés volver atrás.</li>
+            <li><b>⟳</b> (arriba) actualiza y saca de la lista lo que entró solo y ya no hace falta.</li>
           </ul>
         </details>
         <details>
@@ -334,6 +341,10 @@
         <input name="minimo" type="number" min="0" step="1" inputmode="numeric" autocomplete="off">
         <small class="ayuda-campo" id="ayuda-minimo"></small>
       </label>
+      <label class="check-no-comprar">
+        <input type="checkbox" name="noComprar">
+        <span>🚫 No volver a comprar<small>No entra sola a la lista de compras aunque se termine.</small></span>
+      </label>
       <div class="lotes-cab"><span>Cantidad</span><span>Vence</span></div>
       <div id="lotes-form"></div>
       <button type="button" id="btn-otro-vto" class="boton texto otro-vto">+ Otro vencimiento</button>
@@ -432,6 +443,7 @@
       <p id="rubro-producto" class="ayuda"></p>
       <div id="opciones-rubro" class="opciones-rubro"></div>
       <div class="botones columna">
+        <button type="button" id="btn-no-comprar" class="boton secundario">🚫 No volver a comprar</button>
         <button class="boton texto" data-cerrar>Cancelar</button>
       </div>
     </div>

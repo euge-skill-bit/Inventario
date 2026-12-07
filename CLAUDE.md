@@ -7,8 +7,8 @@ PWA para el celular (Android) que lleva el inventario de la casa: productos, lot
 - **Idioma**: todo el texto visible y los comentarios en **español rioplatense** (vos, "tocá", "agregá"). Sin anglicismos innecesarios.
 - **Gratis y simple de mantener**: la usuaria no tiene servidor propio ni quiere costos. No agregar dependencias de pago, bases de datos ni build.
 - **Vanilla JS, sin build, sin framework, sin npm.** Los archivos se sirven tal cual desde `web/`.
-- **En cada cambio de la app**: subir `VERSION` en `web/app.js` (línea 4, hoy `0.8.0`) y el número de `CACHE` en `web/sw.js` (hoy `almacen-v25`). Sin esto los celulares no se actualizan.
-- **Si se toca `apps-script/Code.gs`**: subir `version` en `estado()` (hoy **9**), y que la app avise si el script publicado es viejo (`app.versionApi`, mensajes "Primero hay que actualizar el script"). Después hay que **decirle a la usuaria que pegue el script** (ver abajo); ella lo hace a mano, no hay deploy automático del script. Verificar con ella que lo pegó antes de asumirlo.
+- **En cada cambio de la app**: subir `VERSION` en `web/app.js` (línea 4, hoy `0.8.1`) y el número de `CACHE` en `web/sw.js` (hoy `almacen-v26`). Sin esto los celulares no se actualizan.
+- **Si se toca `apps-script/Code.gs`**: subir `version` en `estado()` (hoy **10**), y que la app avise si el script publicado es viejo (`app.versionApi`, mensajes "Primero hay que actualizar el script"). Después hay que **decirle a la usuaria que pegue el script** (ver abajo); ella lo hace a mano, no hay deploy automático del script. Verificar con ella que lo pegó antes de asumirlo.
 - **Compatibilidad hacia atrás**: puede haber celulares con app vieja y script nuevo (o al revés). Las columnas nuevas van **siempre al final** de `HOJAS[...].cols`; las hojas nuevas se crean solas (`hoja(k)`).
 - **Datos reales**: la planilla de la usuaria tiene datos reales. Nunca borrar ni pisar masivamente; probar con `dev/servidor.js`.
 - Commits en español, descriptivos, con versión (ej. "… (app 0.8.0, script v9)"). Se publica sola al pushear a `main`.
@@ -45,6 +45,9 @@ Publicada en https://euge-skill-bit.github.io/Inventario/ (repo `euge-skill-bit/
 
 - **Lotes**: un mismo producto (EAN) puede tener varias filas con vencimientos distintos. "Usé uno" descuenta del lote que vence primero.
 - **Lista de compras**: un producto pasa a compras cuando su **total ≤ 1** (o su mínimo propio, hoja Minimos), **agrupando por NOMBRE (no por código)**: "Leche entera" de dos marcas suma como uno. Se tacha solo cuando se carga más que el mínimo.
+- **Qué agrega y qué saca de compras** (script v10): agregan solo las acciones que cambian el almacén (`revisarCompra`/`tacharDeCompras`). Al actualizar (`estado`) **no se agrega nada**: `limpiarCompras` solo **saca** lo pendiente que entró solo (origen "queda N"/"se terminó") y ya no hace falta (total > mínimo, o "no volver a comprar"). Lo agregado a mano o ya tildado no se toca. (Antes `sincronizarCompras` agregaba en cada actualización y volvía a poner lo recién tildado como comprado.)
+- **No volver a comprar**: mínimo **-1** en la hoja Minimos (acción `noComprar`; `estado().noComprar` trae los nombres). Nunca entra solo a la lista.
+- **Respuestas viejas** (app 0.8.1): cada pedido lleva número (`ultimoPedido`/`ultimoCambio`); si después empezó otro cambio, la respuesta no se aplica, para que al tildar rápido nada "salte" de vuelta.
 - **Colores**: rojo = vencido o vence hoy; amarillo = ≤ 7 días.
 - **Rubros**: el orden de los grupos NO es fijo: cada persona lo cambia según urgencia (↑↓ o "más productos primero"), guardado en su celular. Al **elegir** un rubro (selector, ventana, editor) va en orden alfabético. Rubros vacíos no se muestran en la lista pero siempre se pueden elegir. Keep fue reemplazado (se quitó el import).
 - **Recetas flia**: categorías de texto libre + chips, estrella de favoritas **compartida**, orden por celular, notas, "pasar ingredientes a compras". **Buscar recetas**: ingredientes del almacén (pre-marca los que vencen en ≤14 días), busca en **Google** (se quitó Cookpad por pedido), un solo botón Todos/Ninguno en cabecera fija.
@@ -71,4 +74,4 @@ node dev/servidor.js     # sirve la app y simula la planilla con el mismo Code.g
 
 ## Estado
 
-Versiones: app 0.8.0, script v9 (admin con PIN, nombre arriba a la derecha, logo Provista). La app se considera bastante completa; los cambios próximos deberían ser chicos y cuidadosos con los datos de la familia. Tras cambios en el script, confirmar con la usuaria que pegó la versión nueva.
+Versiones: app 0.8.1, script v10 (lista de compras: lo tildado ya no vuelve, "no volver a comprar", limpieza de lo que ya no hace falta). La app se considera bastante completa; los cambios próximos deberían ser chicos y cuidadosos con los datos de la familia. Tras cambios en el script, confirmar con la usuaria que pegó la versión nueva.

@@ -415,3 +415,11 @@ dialog:has(.receta-ver), dialog#dlg-receta-form { overflow-y: auto; }
 .recetas-cab .filtro-ingr input { min-height: 38px; padding: 8px 10px; }
 .recetas-cab .filtro-ingr .boton { flex: none; padding: 8px 10px; min-width: 112px; }
 .recetas-cab #buscar-ingrediente { margin-bottom: 0; }
+
+/* "No volver a comprar" */
+.formulario label.check-no-comprar { display: flex; align-items: center; gap: 8px; color: var(--texto); font-size: .9rem; margin-top: -4px; }
+.check-no-comprar input { width: 22px; height: 22px; accent-color: var(--primario); flex: none; margin: 0; }
+.check-no-comprar small { display: block; color: var(--suave); font-size: .75rem; }
+.no-comprar { margin-top: 18px; }
+.no-comprar summary { cursor: pointer; color: var(--suave); font-size: .9rem; padding: 6px 2px; }
+.no-comprar .compra .nombre { color: var(--suave); }

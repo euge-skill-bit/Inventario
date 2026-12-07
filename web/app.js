@@ -1,7 +1,7 @@
 /* Provista — app web */
 'use strict';
 
-const VERSION = '0.8.0';
+const VERSION = '0.8.1';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -18,6 +18,7 @@ const app = {
   minimos: {},
   rubros: {},
   categorias: [],
+  noComprar: [],
   filtro: 'todos',
   busqueda: '',
   vista: 'almacen',
@@ -45,7 +46,7 @@ function guardarLS(k, v) {
 
 const LS_COLA = 'inv.cola';
 const ESCRITURAS = new Set(['agregar', 'actualizar', 'sumar', 'consumir', 'eliminar', 'minimo',
-  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar', 'compraCategoria', 'compraImportar', 'categoriasGuardar', 'recetaGuardar', 'recetaEliminar', 'recetaFavorita']);
+  'compraAgregar', 'compraMarcar', 'compraEliminar', 'comprasLimpiar', 'compraCategoria', 'compraImportar', 'categoriasGuardar', 'recetaGuardar', 'recetaEliminar', 'recetaFavorita', 'noComprar']);
 const OPS_RECETA = new Set(['recetaGuardar', 'recetaEliminar', 'recetaFavorita']);
 // Estas se muestran antes de que responda la planilla, para que se sientan instantáneas.
 const OPTIMISTAS = new Set(['sumar', 'compraMarcar', 'recetaFavorita']);
@@ -56,6 +57,11 @@ let cola = leerLS(LS_COLA, []);
 let enLinea = true;
 let enviandoCola = false;
 let opEnviando = null;
+// Cada pedido lleva un número. Si mientras esperaba la respuesta se hizo otro cambio (por ejemplo,
+// tildar varias cosas seguidas en el súper), esa respuesta ya está vieja y no se muestra: si no,
+// lo recién tildado "saltaba" de nuevo a la lista hasta que llegaba la respuesta siguiente.
+let ultimoPedido = 0;
+let ultimoCambio = 0;
 
 /** Llamada directa a la planilla. Tira ErrorRed si no hay conexión. */
 async function llamar(accion, datos, opId) {
@@ -105,12 +111,15 @@ async function api(accion, datos = {}) {
   }
   const optimista = OPTIMISTAS.has(accion);
   if (optimista) aplicarLocal(accion, datos);
+  const numero = ++ultimoPedido;
+  if (escritura) ultimoCambio = numero;
   ocupado(1);
   try {
     const j = await llamar(accion, datos, op.opId);
     marcarRed(true);
-    if (j.inventario) aplicarEstado(j);
-    if (j.recetas) aplicarRecetas(j.recetas);
+    const vieja = numero < ultimoCambio;
+    if (j.inventario && !vieja) aplicarEstado(j);
+    if (j.recetas && !vieja) aplicarRecetas(j.recetas);
     return j;
   } catch (e) {
     if (e instanceof ErrorRed) {
@@ -120,6 +129,9 @@ async function api(accion, datos = {}) {
         encolar(op, optimista);
         return { ok: true, offline: true, mensaje: 'Sin conexión: quedó guardado en el celular y se envía al volver internet' };
       }
+    } else if (escritura && numero === ultimoCambio) {
+      // La planilla rechazó el último cambio: se vuelve a lo que de verdad hay guardado.
+      setTimeout(refrescar, 0);
     }
     throw e;
   } finally {
@@ -150,6 +162,7 @@ function aplicarEstado(j) {
   app.minimos = j.minimos || {};
   app.rubros = j.rubros || {};
   app.categorias = j.categorias || [];
+  app.noComprar = j.noComprar || [];
   app.versionApi = j.version || 1;
   app.ultimaCarga = Date.now();
   for (const op of cola) aplicarLocal(op.accion, op.datos);
@@ -159,7 +172,7 @@ function aplicarEstado(j) {
 
 function guardarCache() {
   guardarLS(LS_CACHE, { inventario: app.inventario, compras: app.compras, recetas: app.recetasFlia, umbral: app.umbral, minimos: app.minimos,
-    rubros: app.rubros, categorias: app.categorias, versionApi: app.versionApi });
+    rubros: app.rubros, categorias: app.categorias, noComprar: app.noComprar, versionApi: app.versionApi });
 }
 
 async function refrescar() {
@@ -342,6 +355,21 @@ function aplicarLocal(accion, d) {
     if (r) r.favorita = d.favorita ? 'sí' : '';
   } else if (accion === 'recetaEliminar') {
     app.recetasFlia = app.recetasFlia.filter((x) => x.id !== d.id);
+  } else if (accion === 'noComprar') {
+    const k = claveCompra(d);
+    app.minimos = app.minimos || {};
+    app.noComprar = (app.noComprar || []).filter((n) => claveCompra({ nombre: n }) !== k);
+    if (d.activo) {
+      app.minimos[k] = -1;
+      app.noComprar.push(d.nombre);
+      app.compras = app.compras.filter((c) => c.comprado || claveCompra(c) !== k);
+    } else {
+      delete app.minimos[k];
+      if (d.volverALista && !app.compras.some((c) => !c.comprado && claveCompra(c) === k)) {
+        app.compras.push({ id: nuevoTmp(), nombre: d.nombre, cantidad: 1, comprado: '', origen: 'manual',
+          usuario: config.nombre || '', categoria: d.categoria || rubroRecordado(d.nombre) });
+      }
+    }
   } else if (accion === 'compraCategoria') {
     const c = app.compras.find((x) => x.id === d.id);
     if (c) { c.categoria = d.categoria; recordarRubro(c.nombre, d.categoria); }
@@ -823,6 +851,38 @@ function renderCompras() {
   $('#lista-compras').innerHTML = html;
   $('#btn-limpiar').disabled = !hechas.length;
   $('#btn-compartir').disabled = !pendientes.length;
+  renderNoComprar();
+}
+
+/** Productos marcados "no volver a comprar", con la opción de volver a comprarlos. */
+function renderNoComprar() {
+  const nombres = (app.noComprar || []).slice().sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+  const caja = $('#no-comprar');
+  caja.hidden = !nombres.length;
+  $('summary', caja).textContent = `🚫 No se compran más (${nombres.length})`;
+  $('#lista-no-comprar').innerHTML = nombres.map((n) => `
+    <div class="compra">
+      <div class="nombre"><span>${esc(n)}</span></div>
+      <button class="mini" data-volver-comprar="${esc(n)}">Volver a comprar</button>
+    </div>`).join('');
+}
+
+/** Avisa si el script publicado es más viejo que lo que necesita una función. */
+function scriptAlDia(version) {
+  if ((app.versionApi || 1) >= version) return true;
+  toast('Primero hay que actualizar el script (ver Ajustes)', true);
+  return false;
+}
+
+/** Marca un producto de la lista como "no volver a comprar", con Deshacer. */
+async function marcarNoComprar(compra) {
+  if (!scriptAlDia(10)) return;
+  const { nombre, categoria } = compra;
+  if (!(await hacer('noComprar', { nombre, activo: true }, null, true))) return;
+  toast(`No se vuelve a comprar: ${nombre}`, false, {
+    texto: 'Deshacer',
+    fn: () => hacer('noComprar', { nombre, activo: false, volverALista: true, categoria }, 'Volvió a la lista'),
+  });
 }
 
 /** Texto de la lista agrupado como en Keep: título del rubro y debajo los productos. */
@@ -1421,7 +1481,11 @@ function abrirItem(datos = {}, titulo) {
 /** Completa el campo "Pasar a compras cuando queden" según el nombre del producto. */
 function mostrarMinimo(nombre) {
   const f = $('#form-item');
-  const propio = (app.minimos || {})[claveCompra({ nombre })];
+  let propio = (app.minimos || {})[claveCompra({ nombre })];
+  // -1 es "no volver a comprar": se muestra con la casilla, no como número.
+  f.noComprar.checked = propio === -1;
+  f.minimo.disabled = propio === -1;
+  if (propio === -1) propio = undefined;
   f.minimo.value = propio === undefined ? '' : propio;
   f.minimo.placeholder = String(app.umbral);
   $('#ayuda-minimo').textContent = propio === undefined
@@ -1469,12 +1533,16 @@ async function guardarItem(ev) {
   if (valor && !leerPeso(datos.peso)) return toast('El peso tiene que ser un número, por ejemplo 500 o 1,5', true);
   delete datos.pesoValor;
   delete datos.pesoUnidad;
-  // El mínimo se manda solo si cambió (vacío = volver al general).
-  const minimoNuevo = String(datos.minimo ?? '').trim();
+  // El mínimo se manda solo si cambió (vacío = volver al general; -1 = "no volver a comprar").
+  const noComprar = Boolean(datos.noComprar);
+  delete datos.noComprar;
+  const minimoNuevo = noComprar ? '-1' : String(datos.minimo ?? '').trim();
   const minimoActual = (app.minimos || {})[claveCompra(datos)];
   const sinCambio = minimoNuevo === '' ? minimoActual === undefined : Number(minimoNuevo) === minimoActual;
   if (sinCambio) delete datos.minimo;
-  else datos.minimo = minimoNuevo === '' ? '' : Math.max(0, Math.round(Number(minimoNuevo)));
+  else datos.minimo = minimoNuevo === '' ? '' : Number(minimoNuevo) === -1 ? -1 : Math.max(0, Math.round(Number(minimoNuevo)));
+  // Un script viejo guardaría el -1 como 0: mejor avisar antes.
+  if ((datos.minimo === -1 || minimoActual === -1) && !sinCambio && !scriptAlDia(10)) return;
 
   let lotes = cantidades.map((c, i) => ({ cantidad: c, vencimiento: vencimientos[i] || '' }));
   if (editando) {
@@ -1808,6 +1876,16 @@ function conectarEventos() {
     guardarLS(LS_ULTIMO_RUBRO, categoria);
     if (!(await hacer('compraAgregar', { nombre, categoria }))) fc.nombre.value = nombre;
   });
+  $('#btn-no-comprar').addEventListener('click', () => {
+    const dlg = $('#dlg-rubro');
+    const c = app.compras.find((x) => x.id === dlg.dataset.id);
+    dlg.close();
+    if (c) marcarNoComprar(c);
+  });
+  $('#lista-no-comprar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-volver-comprar]');
+    if (b && scriptAlDia(10)) hacer('noComprar', { nombre: b.dataset.volverComprar, activo: false }, 'Listo: se vuelve a comprar');
+  });
   $('#opciones-rubro').addEventListener('click', (e) => {
     const b = e.target.closest('[data-elegir-rubro]');
     if (!b) return;
@@ -1933,6 +2011,11 @@ function conectarEventos() {
 
   // El mínimo depende del nombre: se actualiza mientras se escribe.
   $('#form-item').nombre.addEventListener('input', (e) => mostrarMinimo(e.target.value.trim()));
+  $('#form-item').noComprar.addEventListener('change', (e) => {
+    const f = $('#form-item');
+    f.minimo.disabled = e.target.checked;
+    if (e.target.checked) f.minimo.value = '';
+  });
 }
 
 // ───────────────────────── Inicio ─────────────────────────
@@ -1951,6 +2034,7 @@ function iniciar() {
     app.minimos = cache.minimos || {};
     app.rubros = cache.rubros || {};
     app.categorias = cache.categorias || [];
+    app.noComprar = cache.noComprar || [];
     app.versionApi = cache.versionApi;
   }
   render();
