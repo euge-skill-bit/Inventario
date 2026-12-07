@@ -7,7 +7,7 @@ PWA para el celular (Android) que lleva el inventario de la casa: productos, lot
 - **Idioma**: todo el texto visible y los comentarios en **español rioplatense** (vos, "tocá", "agregá"). Sin anglicismos innecesarios.
 - **Gratis y simple de mantener**: la usuaria no tiene servidor propio ni quiere costos. No agregar dependencias de pago, bases de datos ni build.
 - **Vanilla JS, sin build, sin framework, sin npm.** Los archivos se sirven tal cual desde `web/`.
-- **En cada cambio de la app**: subir `VERSION` en `web/app.js` (línea 4, hoy `0.8.2`) y el número de `CACHE` en `web/sw.js` (hoy `almacen-v27`). Sin esto los celulares no se actualizan.
+- **En cada cambio de la app**: subir `VERSION` en `web/app.js` (línea 4, hoy `0.8.3`) y el número de `CACHE` en `web/sw.js` (hoy `almacen-v28`). Sin esto los celulares no se actualizan.
 - **Si se toca `apps-script/Code.gs`**: subir `version` en `estado()` (hoy **10**), y que la app avise si el script publicado es viejo (`app.versionApi`, mensajes "Primero hay que actualizar el script"). Después hay que **decirle a la usuaria que pegue el script** (ver abajo); ella lo hace a mano, no hay deploy automático del script. Verificar con ella que lo pegó antes de asumirlo.
 - **Compatibilidad hacia atrás**: puede haber celulares con app vieja y script nuevo (o al revés). Las columnas nuevas van **siempre al final** de `HOJAS[...].cols`; las hojas nuevas se crean solas (`hoja(k)`).
 - **Datos reales**: la planilla de la usuaria tiene datos reales. Nunca borrar ni pisar masivamente; probar con `dev/servidor.js`.
@@ -74,4 +74,4 @@ node dev/servidor.js     # sirve la app y simula la planilla con el mismo Code.g
 
 ## Estado
 
-Versiones: app 0.8.2, script v10 (lista de compras: lo tildado ya no vuelve, "no volver a comprar", limpieza de lo que ya no hace falta). La app se considera bastante completa; los cambios próximos deberían ser chicos y cuidadosos con los datos de la familia. Tras cambios en el script, confirmar con la usuaria que pegó la versión nueva.
+Versiones: app 0.8.3, script v10 (lista de compras: lo tildado ya no vuelve, "no volver a comprar", limpieza de lo que ya no hace falta). La app se considera bastante completa; los cambios próximos deberían ser chicos y cuidadosos con los datos de la familia. Tras cambios en el script, confirmar con la usuaria que pegó la versión nueva.

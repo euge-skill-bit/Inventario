@@ -1,7 +1,7 @@
 /* Provista — app web */
 'use strict';
 
-const VERSION = '0.8.2';
+const VERSION = '0.8.3';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';
@@ -166,6 +166,8 @@ function aplicarEstado(j) {
   app.versionApi = j.version || 1;
   app.ultimaCarga = Date.now();
   for (const op of cola) aplicarLocal(op.accion, op.datos);
+  // Comprados que se están por borrar (todavía se puede deshacer): no se muestran.
+  if (borradoPendiente) app.compras = app.compras.filter((c) => !borradoPendiente.ids.has(c.id));
   guardarCache();
   render();
 }
@@ -865,6 +867,53 @@ function renderNoComprar() {
       <div class="nombre"><span>${esc(n)}</span></div>
       <button class="mini" data-volver-comprar="${esc(n)}">Volver a comprar</button>
     </div>`).join('');
+}
+
+// ───────────── Borrar comprados, con Deshacer ─────────────
+//
+// Los comprados desaparecen al instante, pero se borran en la planilla recién cuando pasa
+// el tiempo de "Deshacer". Si se deshace, vuelven tal cual estaban (no hubo que tocar la planilla).
+
+const ESPERA_BORRADO = 7500;
+let borradoPendiente = null;   // { ids: Set, copia: [...], timer }
+
+function borrarComprados() {
+  confirmarBorrado(); // si había otro pendiente, ese ya se hace
+  const hechas = app.compras.filter((c) => c.comprado);
+  if (!hechas.length) return;
+  borradoPendiente = {
+    ids: new Set(hechas.map((c) => c.id)),
+    copia: hechas.map((c) => ({ ...c })),
+    timer: setTimeout(confirmarBorrado, ESPERA_BORRADO),
+  };
+  app.compras = app.compras.filter((c) => !c.comprado);
+  guardarCache();
+  renderCompras();
+  toast(`Se borraron ${hechas.length} comprado(s)`, false, { texto: 'Deshacer', fn: deshacerBorrado });
+}
+
+function deshacerBorrado() {
+  if (!borradoPendiente) return;
+  clearTimeout(borradoPendiente.timer);
+  const { copia } = borradoPendiente;
+  borradoPendiente = null;
+  const ya = new Set(app.compras.map((c) => c.id));
+  app.compras = app.compras.concat(copia.filter((c) => !ya.has(c.id)));
+  guardarCache();
+  renderCompras();
+  toast('Volvieron los comprados');
+}
+
+/** Hace el borrado en la planilla. Solo de los que estaban tildados al tocar el botón. */
+function confirmarBorrado() {
+  if (!borradoPendiente) return;
+  clearTimeout(borradoPendiente.timer);
+  const { ids } = borradoPendiente;
+  borradoPendiente = null;
+  // Si mientras tanto se tildó algo más, se borran uno por uno los de antes; si no, todos juntos.
+  const otrosTildados = app.compras.some((c) => c.comprado && !ids.has(c.id));
+  if (otrosTildados) ids.forEach((id) => hacer('compraEliminar', { id }, null, true));
+  else hacer('comprasLimpiar', {}, null, true);
 }
 
 /** Avisa si el script publicado es más viejo que lo que necesita una función. */
@@ -1939,7 +1988,7 @@ function conectarEventos() {
       if (c) abrirItem({ ean: c.ean, nombre: c.nombre, marca: previo?.marca, ubicacion: previo?.ubicacion, peso: previo?.peso, cantidad: c.cantidad }, 'Cargar al almacén');
     }
   });
-  $('#btn-limpiar').addEventListener('click', () => hacer('comprasLimpiar', {}, 'Listo'));
+  $('#btn-limpiar').addEventListener('click', borrarComprados);
   $('#btn-compartir').addEventListener('click', () => {
     compartir('Lista de compras', textoListaCompras());
   });
@@ -2001,7 +2050,8 @@ function conectarEventos() {
 
   // Al volver a la app, traer cambios de otras personas.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
+    // Si se cierra o se deja la app mientras se puede deshacer, el borrado se hace ya.
+    if (document.visibilityState !== 'visible') { confirmarBorrado(); return; }
     if (cola.length) enviarCola();
     else if (Date.now() - app.ultimaCarga > 30000) refrescar();
   });
