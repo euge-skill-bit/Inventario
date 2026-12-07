@@ -1,7 +1,7 @@
 /* Provista — app web */
 'use strict';
 
-const VERSION = '0.8.1';
+const VERSION = '0.8.2';
 const UBICACIONES = ['Alacena', 'Heladera', 'Freezer', 'Otro'];
 const DIAS_PRONTO = 7;
 const LS_CONFIG = 'inv.config';

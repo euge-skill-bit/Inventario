@@ -417,9 +417,16 @@ dialog:has(.receta-ver), dialog#dlg-receta-form { overflow-y: auto; }
 .recetas-cab #buscar-ingrediente { margin-bottom: 0; }
 
 /* "No volver a comprar" */
-.formulario label.check-no-comprar { display: flex; align-items: center; gap: 8px; color: var(--texto); font-size: .9rem; margin-top: -4px; }
+/* Mínimo y "no volver a comprar" en una sola fila */
+.fila-minimo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
+.formulario .fila-minimo label { margin-bottom: 0; }
+.formulario label.check-no-comprar {
+  display: flex; align-items: center; gap: 8px; color: var(--texto); font-size: .88rem; line-height: 1.2;
+  min-height: 46px; padding: 0 2px;
+}
 .check-no-comprar input { width: 22px; height: 22px; accent-color: var(--primario); flex: none; margin: 0; }
-.check-no-comprar small { display: block; color: var(--suave); font-size: .75rem; }
+.formulario .minimo-campo input:disabled { opacity: .45; }
+.ayuda-minimo { color: var(--suave); margin: 4px 0 12px; }
 .no-comprar { margin-top: 18px; }
 .no-comprar summary { cursor: pointer; color: var(--suave); font-size: .9rem; padding: 6px 2px; }
 .no-comprar .compra .nombre { color: var(--suave); }
